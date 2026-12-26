@@ -1,0 +1,1271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Math Defenders 3D</title>
+<style>
+  :root{
+    --bg:#0a0f22; --panel:#151b3d; --accent:#7c5cff; --gold:#ffd166;
+    --good:#3ddc97; --bad:#ff5d73; --text:#e8ecff;
+  }
+  *{box-sizing:border-box; margin:0; padding:0; font-family:'Segoe UI',system-ui,sans-serif;}
+  html,body{height:100%; overflow:hidden;}
+  body{background:var(--bg); color:var(--text); user-select:none; touch-action:none;}
+  #canvas-wrap{position:fixed; inset:0;}
+  canvas{display:block; transition:filter .18s ease;}
+
+  /* MAP SCREEN */
+  .map-screen{
+    position:fixed; inset:0; background:#0a1026;
+    z-index:60; display:none; overflow:hidden;
+  }
+  .map-screen.show{display:block;}
+
+  .map-header{
+    position:absolute; top:0; left:0; right:0; z-index:4;
+    text-align:center; padding:14px 20px 8px;
+    background:linear-gradient(180deg, rgba(10,16,38,.95), rgba(10,16,38,0));
+    pointer-events:none;
+  }
+  .map-header h1{
+    font-size:1.6rem; color:var(--gold); margin-bottom:4px;
+    text-shadow:0 4px 24px rgba(255,209,102,.5);
+    letter-spacing:2px;
+  }
+  .map-header .subtitle{
+    color:#aab3e0; font-size:.78rem; margin-bottom:8px;
+    letter-spacing:2px; text-transform:uppercase; font-weight:600;
+  }
+  .map-progress-summary{
+    display:flex; justify-content:center; gap:10px; flex-wrap:wrap;
+    font-size:.8rem; color:#cdd4f5;
+  }
+  .map-progress-summary .mp-pill{
+    background:#151b3dcc; border:1px solid #2a3366; border-radius:999px;
+    padding:5px 12px; display:flex; align-items:center; gap:5px;
+  }
+  .map-progress-summary .mp-pill b{color:var(--gold);}
+
+  .map-viewport{
+    position:absolute; inset:0; overflow:hidden;
+    display:flex; align-items:center; justify-content:center;
+    padding-top:70px;
+  }
+  .map-world{
+    position:relative;
+    width:1600px; height:1000px;
+    transform-origin: 50% 50%;
+    transition: transform 0.9s cubic-bezier(.22,.85,.28,1);
+    will-change: transform;
+  }
+  .map-world .world-svg{
+    position:absolute; inset:0; width:100%; height:100%;
+    display:block; pointer-events:none;
+  }
+  .map-world .world-svg svg{
+    width:100%; height:100%; display:block;
+  }
+  .region{
+    position:absolute;
+    border:2px dashed rgba(255,209,102,.25);
+    border-radius:24px;
+    cursor:pointer;
+    transition: border-color .3s, background .3s, box-shadow .3s;
+    z-index:2;
+  }
+  .region:hover{
+    border-color: rgba(255,209,102,.8);
+    background: rgba(255,209,102,.05);
+    box-shadow: 0 0 40px rgba(255,209,102,.25);
+  }
+  .region-label{
+    position:absolute; top:-10px; left:14px;
+    background:rgba(11,16,38,.9); backdrop-filter:blur(6px);
+    border:1px solid rgba(255,209,102,.4);
+    padding:5px 12px; border-radius:999px;
+    font-weight:800; font-size:.85rem; color:#fff;
+    display:flex; align-items:center; gap:6px;
+    white-space:nowrap;
+    transition: transform .3s;
+  }
+  .region-label .ic{ font-size:1rem; }
+  .region-label .prog{ color:var(--gold); font-size:.75rem; margin-left:4px; }
+  .map-world.zoomed-in .region{
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+    cursor: default;
+    pointer-events: none;
+  }
+  .map-world.zoomed-in .region-label{
+    transform: scale(.55);
+    transform-origin: left top;
+    opacity: .65;
+  }
+  .level-node{
+    position:absolute; transform:translate(-50%, -50%);
+    width:52px; height:52px; border-radius:50%;
+    background:linear-gradient(160deg, #232b55, #151b3d);
+    border:3px solid #3a4480;
+    display:flex; align-items:center; justify-content:center;
+    font-weight:900; font-size:1rem; color:#aab3e0;
+    cursor:pointer; transition:transform .2s, box-shadow .2s, border-color .2s;
+    user-select:none; z-index:3;
+    pointer-events: none;
+  }
+  .map-world.zoomed-in .level-node{ pointer-events: auto; }
+  .level-node:hover{ transform:translate(-50%, -50%) scale(1.18); }
+  .level-node.locked{ background:#141a35; color:#4a5280; border-color:#2a3050; opacity:.55; cursor:not-allowed; }
+  .level-node.unlocked{
+    border-color:var(--gold); color:#fff;
+    background:linear-gradient(160deg, #3a2a80, #1a1040);
+    box-shadow:0 0 0 4px rgba(255,209,102,.2), 0 0 24px rgba(255,209,102,.7);
+    animation:nodePulse 2s ease-in-out infinite;
+  }
+  @keyframes nodePulse{
+    0%,100%{box-shadow:0 0 0 4px rgba(255,209,102,.2), 0 0 24px rgba(255,209,102,.7);}
+    50%{box-shadow:0 0 0 10px rgba(255,209,102,.06), 0 0 36px rgba(255,209,102,.95);}
+  }
+  .level-node.completed{
+    background:linear-gradient(160deg, #1c4030, #123024);
+    border-color:var(--good); color:#8fffc0;
+    box-shadow:0 0 14px rgba(61,220,151,.5);
+  }
+  .level-node.completed::after{
+    content:'✓'; position:absolute; top:-7px; right:-7px;
+    background:var(--good); color:#0b1026;
+    border-radius:50%; width:20px; height:20px;
+    display:flex; align-items:center; justify-content:center;
+    font-size:.75rem; font-weight:900; border:2px solid #0b1026;
+  }
+  .level-node.boss::before{
+    content:'👑'; position:absolute; top:-16px; left:50%;
+    transform:translateX(-50%); font-size:1rem;
+    filter:drop-shadow(0 2px 4px #000);
+  }
+  .zoom-controls{
+    position:absolute; top:14px; left:14px; z-index:5;
+    display:flex; gap:8px; align-items:center;
+  }
+  .zoom-btn{
+    background:rgba(11,16,38,.85); backdrop-filter:blur(6px);
+    border:1px solid rgba(255,209,102,.4); color:#fff;
+    padding:8px 14px; border-radius:999px;
+    font-weight:800; font-size:.82rem; cursor:pointer;
+    display:flex; align-items:center; gap:6px;
+    transition: transform .12s, border-color .2s, background .2s, opacity .25s;
+    opacity:0; pointer-events:none;
+  }
+  .zoom-btn.show{ opacity:1; pointer-events:auto; }
+  .zoom-btn:hover{ border-color:var(--gold); background:rgba(124,92,255,.3); transform:scale(1.05); }
+
+  .level-preview{
+    position:fixed; inset:0; background:rgba(6,10,26,.85);
+    z-index:70; display:none; align-items:center; justify-content:center;
+    padding:20px;
+  }
+  .level-preview.show{display:flex;}
+  .level-preview-box{
+    width:min(440px, 94vw); background:linear-gradient(180deg,#1a2350,#121838);
+    border:2px solid var(--gold); border-radius:24px; padding:24px;
+    box-shadow:0 30px 90px #000c;
+    animation:boxIn .35s cubic-bezier(.2,1.4,.4,1);
+  }
+  @keyframes boxIn{
+    from{transform:scale(.85) translateY(30px); opacity:0;}
+    to{transform:scale(1) translateY(0); opacity:1;}
+  }
+  .lp-phase{ color:#aab3e0; font-size:.78rem; letter-spacing:1px; text-transform:uppercase; margin-bottom:6px; }
+  .lp-title{ font-size:1.6rem; color:var(--gold); font-weight:900; margin-bottom:10px; }
+  .lp-desc{ color:#cdd4f5; font-size:.92rem; margin-bottom:14px; line-height:1.5; }
+  .lp-preview{ font-size:1.8rem; letter-spacing:6px; text-align:center; margin:14px 0; }
+  .lp-stats{
+    display:grid; grid-template-columns:1fr 1fr; gap:8px;
+    background:rgba(0,0,0,.25); border-radius:12px; padding:12px;
+    margin-bottom:14px; font-size:.82rem; color:#cdd4f5;
+  }
+  .lp-stats div{display:flex; justify-content:space-between;}
+  .lp-stats b{color:var(--text);}
+  .lp-actions{ display:flex; gap:10px; }
+  .lp-actions button{
+    flex:1; padding:12px; border-radius:12px; font-weight:900; font-size:.95rem;
+    cursor:pointer; border:2px solid; transition:transform .12s;
+  }
+  .lp-actions button:hover{transform:translateY(-2px);}
+  .lp-actions .lp-start{ background:linear-gradient(90deg, var(--accent), var(--gold)); border-color:var(--gold); color:#0b1026; }
+  .lp-actions .lp-back{ background:#232b55; border-color:#3a4480; color:var(--text); }
+
+  body.on-map .topbar,
+  body.on-map .wavebar,
+  body.on-map .buildbar,
+  body.on-map .prompt,
+  body.on-map .tower-panel,
+  body.on-map .tower-list{display:none !important;}
+
+  /* Rest of the game UI (topbar, prompts, tower panel, etc.) */
+  .topbar{
+    position:fixed; top:0; left:0; right:0; z-index:20;
+    display:flex; justify-content:space-between; align-items:center;
+    padding:10px 14px; background:#0b1026cc; backdrop-filter:blur(6px);
+    border-bottom:1px solid #2a3366;
+  }
+  .topbar .title{font-weight:800; letter-spacing:1px; font-size:1rem;}
+  .topbar .title span{color:var(--gold);}
+  .stats{display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:flex-end;}
+  .pill{
+    background:#151b3dcc; padding:6px 11px; border-radius:999px;
+    border:1px solid #2a3366; font-weight:700; font-size:.8rem;
+    display:flex; align-items:center; gap:5px;
+  }
+  .pill b{color:var(--gold);}
+  .wavebar{
+    position:fixed; top:52px; left:14px; right:14px; z-index:19;
+    height:8px; background:#232b55; border-radius:999px; overflow:hidden;
+    border:1px solid #3a4480;
+  }
+  .wavebar-fill{
+    height:100%; width:0%;
+    background:linear-gradient(90deg,#ff5d73,#ffd166);
+    transition:width .2s linear;
+  }
+  .buildbar{
+    position:fixed; bottom:14px; left:50%; transform:translateX(-50%);
+    z-index:20; display:flex; gap:8px; flex-wrap:wrap; justify-content:center;
+  }
+  .btn{
+    padding:10px 14px; border-radius:12px; background:#151b3ddd;
+    border:1px solid #3a4480; color:var(--text); font-weight:800;
+    font-size:.82rem; cursor:pointer; backdrop-filter:blur(4px);
+    transition:transform .1s, background .15s;
+    display:flex; align-items:center; gap:6px;
+  }
+  .btn:hover{background:#232b55;}
+  .btn:active{transform:scale(.94);}
+  .btn.rush{border-color:var(--gold); background:linear-gradient(90deg,#7c5cff,#ffd166); color:#0b1026;}
+  .btn.selected{ background:var(--accent); border-color:var(--gold); box-shadow:0 0 0 3px rgba(255,209,102,.3); }
+  .btn.towerlist{ border-color:var(--gold); color:var(--gold); background:linear-gradient(180deg,#1a2350,#121838); }
+  .prompt{
+    position:fixed; bottom:90px; left:50%; transform:translateX(-50%) translateY(20px);
+    width:min(420px,92vw); background:linear-gradient(180deg,#1a2350,#121838);
+    border:2px solid var(--gold); border-radius:20px; padding:16px;
+    box-shadow:0 20px 60px #000c, 0 0 40px rgba(124,92,255,.35);
+    z-index:30; opacity:0; pointer-events:none;
+    transition:opacity .25s, transform .25s cubic-bezier(.2,1.4,.4,1);
+  }
+  .prompt.show{opacity:1; transform:translateX(-50%) translateY(0); pointer-events:auto;}
+  .prompt-head{display:flex; justify-content:space-between; align-items:center;
+    font-size:.78rem; color:#aab3e0; margin-bottom:8px;}
+  .prompt-head b{color:var(--gold);}
+  .prompt-q{font-size:1.8rem; font-weight:900; text-align:center; margin:6px 0 12px;}
+  .prompt-opts{display:grid; grid-template-columns:1fr 1fr; gap:8px;}
+  .prompt-opts button{
+    padding:12px; border-radius:12px; background:#232b55; border:2px solid #3a4480;
+    font-size:1.15rem; font-weight:800; color:var(--text); cursor:pointer;
+    transition:transform .12s, border-color .2s;
+  }
+  .prompt-opts button:hover:not(:disabled){border-color:var(--accent); transform:translateY(-2px);}
+  .prompt-opts button.correct{background:#123a2e; border-color:var(--good);}
+  .prompt-opts button.wrong{background:#3a1220; border-color:var(--bad);}
+  .prompt-opts button:disabled{cursor:default; opacity:.8;}
+  .prompt-fb{margin-top:8px; text-align:center; font-weight:800; min-height:20px; font-size:.9rem;}
+  .prompt-fb.good{color:var(--good);}
+  .prompt-fb.bad{color:var(--bad);}
+  .toast{
+    position:fixed; left:50%; top:20%; transform:translate(-50%,-50%) scale(.6);
+    background:#151b3df2; border:2px solid var(--gold); padding:10px 18px;
+    border-radius:14px; font-weight:800; font-size:.95rem; z-index:40;
+    opacity:0; pointer-events:none;
+    transition:transform .3s cubic-bezier(.2,1.6,.4,1), opacity .25s;
+    text-align:center; box-shadow:0 16px 50px #000a;
+  }
+  .toast.show{opacity:1; transform:translate(-50%,-50%) scale(1);}
+  .screen{
+    position:fixed; inset:0; background:rgba(6,10,26,.94); z-index:55;
+    display:none; align-items:center; justify-content:center; flex-direction:column;
+    text-align:center; padding:24px;
+  }
+  .screen.show{display:flex;}
+  .screen h1{font-size:2.2rem; color:var(--gold); margin-bottom:10px;}
+  .screen .start-btn{
+    padding:14px 40px; font-size:1.05rem; font-weight:900; border:none;
+    border-radius:999px; background:linear-gradient(90deg,var(--accent),var(--gold));
+    color:#0b1026; cursor:pointer; margin-top:14px;
+    transition:transform .12s;
+  }
+  .screen .start-btn:hover{transform:scale(1.05);}
+  .tower-panel{
+    position:fixed; left:50%; bottom:74px; transform:translateX(-50%) translateY(20px);
+    width:min(380px, 94vw); background:linear-gradient(180deg,#1a2350,#121838);
+    border:2px solid var(--accent); border-radius:18px; padding:14px;
+    box-shadow:0 20px 50px #000c; z-index:35;
+    opacity:0; pointer-events:none;
+    transition:opacity .22s, transform .22s cubic-bezier(.2,1.4,.4,1);
+  }
+  .tower-panel.show{opacity:1; transform:translateX(-50%) translateY(0); pointer-events:auto;}
+  .tp-head{display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;}
+  .tp-title{font-weight:900; font-size:1.05rem; display:flex; align-items:center; gap:6px;}
+  .tp-lvl{ background:#232b55; padding:3px 9px; border-radius:999px; font-size:.72rem; font-weight:800; color:var(--gold); }
+  .tp-stats{ display:grid; grid-template-columns:1fr 1fr; gap:4px 10px; font-size:.82rem; color:#cdd4f5; margin-bottom:10px; }
+  .tp-stats b{color:var(--text);}
+  .tp-actions{display:flex; gap:8px;}
+  .tp-actions button{
+    flex:1; padding:9px 10px; border-radius:12px; border:2px solid #3a4480;
+    background:#232b55; color:var(--text); font-weight:800; font-size:.85rem;
+    cursor:pointer; transition:transform .1s, border-color .2s;
+  }
+  .tp-actions button:hover:not(:disabled){transform:translateY(-2px); border-color:var(--accent);}
+  .tp-actions .upgrade{ background:linear-gradient(90deg,#7c5cff,#5a3acf); border-color:var(--gold); color:#fff; }
+  .tp-actions .upgrade:disabled{opacity:.45; cursor:not-allowed;}
+  .tp-actions .sell{border-color:var(--bad); color:#ff9daa;}
+  .tp-actions .close{flex:.4;}
+  .tower-list{
+    position:fixed; left:50%; top:50%; transform:translate(-50%,-50%) scale(.9);
+    width:min(400px, 94vw); max-height:70vh; overflow-y:auto;
+    background:linear-gradient(180deg,#1a2350,#121838);
+    border:2px solid var(--gold); border-radius:18px; padding:14px;
+    box-shadow:0 20px 60px #000c; z-index:36;
+    opacity:0; pointer-events:none;
+    transition:opacity .22s, transform .22s cubic-bezier(.2,1.4,.4,1);
+  }
+  .tower-list.show{opacity:1; transform:translate(-50%,-50%) scale(1); pointer-events:auto;}
+  .tl-head{display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;}
+  .tl-head h3{font-size:1rem; color:var(--gold);}
+  .tl-head button{
+    padding:5px 12px; border-radius:10px; border:1px solid #3a4480;
+    background:#232b55; color:var(--text); cursor:pointer; font-weight:800;
+    font-size:.75rem;
+  }
+  .tl-row{
+    display:flex; align-items:center; justify-content:space-between; gap:10px;
+    padding:10px 12px; border-radius:12px; background:#232b55;
+    border:1px solid #3a4480; margin-bottom:6px; cursor:pointer;
+    transition:transform .1s, border-color .2s;
+  }
+  .tl-row:hover{transform:translateX(3px); border-color:var(--accent);}
+  .tl-row.selected{border-color:var(--gold); background:#2a3a6a;}
+  .tl-row .tl-name{font-weight:800; font-size:.9rem;}
+  .tl-row .tl-info{font-size:.72rem; color:#aab3e0;}
+  .tl-row .tl-lvl{color:var(--gold); font-weight:800; font-size:.85rem;}
+  .tl-empty{text-align:center; color:#aab3e0; font-size:.85rem; padding:16px;}
+  .dmg{
+    position:fixed; font-weight:900; font-size:1.1rem; z-index:45;
+    pointer-events:none; animation:dmgFloat .8s ease-out forwards;
+    text-shadow:0 2px 6px #000;
+  }
+  @keyframes dmgFloat{
+    0%{opacity:1; transform:translate(-50%,0) scale(.8);}
+    30%{transform:translate(-50%,-22px) scale(1.2);}
+    100%{opacity:0; transform:translate(-50%,-50px) scale(1);}
+  }
+  @media (max-width:640px){
+    .tower-list{width:94vw;}
+    .map-header h1{font-size:1.2rem;}
+    .map-header .subtitle{font-size:.7rem;}
+    .level-node{width:44px; height:44px; font-size:.85rem;}
+    .region-label{font-size:.7rem; padding:4px 9px;}
+  }
+</style>
+</head>
+<body>
+  <div id="canvas-wrap"></div>
+  <div id="damage-flash"></div>
+  <div id="slowmo-badge">⏸ SLOW-MO · Answer to resume</div>
+  <div id="vignette"></div>
+
+  <div class="topbar">
+    <div class="title">🏰 Math<span>Defenders</span> 3D</div>
+    <div class="stats">
+      <div class="pill">📜 Lv <b id="levelIndicator">1/25</b></div>
+      <div class="pill">🪙 <b id="gold">80</b></div>
+      <div class="pill">🌊 Wave <b id="wave">0/5</b></div>
+      <div class="pill" id="hpPill">❤️ <b id="hp">100</b></div>
+      <div class="pill">⭐ Streak <b id="streak">0</b></div>
+    </div>
+  </div>
+  <div class="wavebar"><div class="wavebar-fill" id="waveFill"></div></div>
+
+  <div class="buildbar">
+    <button class="btn" id="btnArcher" data-tower="archer">🏹 Archer 20🪙</button>
+    <button class="btn" id="btnMage" data-tower="mage">🔮 Mage 40🪙</button>
+    <button class="btn" id="btnCannon" data-tower="cannon">💥 Cannon 55🪙</button>
+    <button class="btn" id="btnFrost" data-tower="frost">❄️ Frost 35🪙</button>
+    <button class="btn rush" id="btnRush">⚡ Rush Prompt</button>
+    <button class="btn towerlist" id="btnTowerList">🔧 Towers</button>
+  </div>
+
+  <div class="prompt" id="prompt">
+    <div class="prompt-head">
+      <span>⚡ <b id="promptOp">Math Prompt</b></span>
+      <span>⏱ <b id="promptTime">8s</b></span>
+    </div>
+    <div class="prompt-q" id="promptQ"></div>
+    <div class="prompt-opts" id="promptOpts"></div>
+    <div class="prompt-fb" id="promptFb"></div>
+  </div>
+
+  <div class="tower-panel" id="towerPanel">
+    <div class="tp-head">
+      <div class="tp-title">
+        <span id="tpIcon">🏹</span>
+        <span id="tpName">Archer</span>
+        <span class="tp-lvl" id="tpLevel">Lv 1</span>
+      </div>
+    </div>
+    <div class="tp-stats" id="tpStats"></div>
+    <div class="tp-actions">
+      <button class="upgrade" id="tpUpgrade">⬆️ Upgrade</button>
+      <button class="sell" id="tpSell">💰 Sell</button>
+      <button class="close" id="tpClose">✕</button>
+    </div>
+  </div>
+
+  <div class="tower-list" id="towerList">
+    <div class="tl-head">
+      <h3>🔧 Your Towers</h3>
+      <button id="tlClose">✕ Close</button>
+    </div>
+    <div id="tlBody"></div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <!-- ============ MAP SCREEN ============ -->
+  <div class="map-screen" id="mapScreen">
+    <div class="map-header">
+      <h1>🗺️ Campaign World Map</h1>
+      <div class="subtitle">Click a region to zoom in</div>
+      <div class="map-progress-summary">
+        <div class="mp-pill">🏁 <b id="mpCleared">0</b> / <b id="mpTotal">25</b></div>
+        <div class="mp-pill">👑 <b id="mpBoss">0</b> bosses</div>
+        <div class="mp-pill">⭐ <b id="mpStars">0</b> stars</div>
+      </div>
+    </div>
+
+    <div class="zoom-controls">
+      <button class="zoom-btn" id="zoomOutBtn">← Back to Master Map</button>
+    </div>
+
+    <div class="map-viewport">
+      <div class="map-world" id="mapWorld">
+        <div class="world-svg" id="worldSvg"></div>
+        <div id="regionOverlays"></div>
+        <div id="allLevelNodes"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="level-preview" id="levelPreview">
+    <div class="level-preview-box">
+      <div class="lp-phase" id="lpPhase">Phase 1 · Village Outskirts</div>
+      <div class="lp-title" id="lpTitle">Level 1</div>
+      <div class="lp-desc" id="lpDesc">Desc</div>
+      <div class="lp-preview" id="lpPreview"></div>
+      <div class="lp-stats" id="lpStats"></div>
+      <div class="lp-actions">
+        <button class="lp-back" id="lpBack">← Back</button>
+        <button class="lp-start" id="lpStart">⚔️ Start Battle</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="screen" id="overlay">
+    <h1 id="ovTitle">Victory!</h1>
+    <p id="ovSub" style="color:#aab3e0;margin-bottom:18px;"></p>
+    <button class="start-btn" id="ovBtn">Continue</button>
+  </div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+/* ============================================================
+   ENEMY + TOWER DEFS
+   ============================================================ */
+const ENEMY = {
+  grunt:   { hp:12, speed:1.0, dmg:12, reward:3,  color:0xb8bcd0, size:0.35, label:'Grunt',       emoji:'🪖' },
+  shield:  { hp:30, speed:0.6, dmg:18, reward:6,  color:0x6a8ad0, size:0.42, label:'Shieldbearer', emoji:'🛡️' },
+  runner:  { hp:8,  speed:2.2, dmg:10, reward:4,  color:0xe8b050, size:0.3,  label:'Runner',       emoji:'🏃' },
+  brute:   { hp:60, speed:0.5, dmg:35, reward:10, color:0xd0753e, size:0.55, label:'Brute',        emoji:'🪓' },
+  healer:  { hp:10, speed:0.8, dmg:5,  reward:8,  color:0x88d8a0, size:0.32, label:'Healer',       emoji:'✨' },
+  bossGrunt:   { hp:140, speed:0.5, dmg:45, reward:25, color:0xd84050, size:0.7,  boss:true, shields:1, label:'Grunt Chief',    emoji:'👹' },
+  bossShield:  { hp:220, speed:0.45,dmg:55, reward:35, color:0x5070c0, size:0.85, boss:true, shields:2, label:'Shield Captain', emoji:'🛡️' },
+  bossBrute:   { hp:320, speed:0.4, dmg:65, reward:50, color:0xc05030, size:1.0,  boss:true, shields:2, label:'Brute Warlord',  emoji:'🪓' },
+  bossFrost:   { hp:280, speed:0.55,dmg:60, reward:55, color:0x80d0ff, size:0.95, boss:true, shields:3, label:'Frost Reaper',   emoji:'❄️' },
+  bossDragon:  { hp:450, speed:0.35,dmg:80, reward:90, color:0xb04050, size:1.2,  boss:true, shields:4, label:'🐉 Dragon Lord', emoji:'🐉' }
+};
+const TOWER = {
+  archer:{ name:'Archer', icon:'🏹', cost:20, dmg:6, rate:1.0, range:7, kind:'arrow',
+    levelStats:[{dmg:1.0,rate:1.0,range:1.0},{dmg:1.4,rate:1.15,range:1.15},{dmg:1.9,rate:1.3,range:1.3}],
+    upgradeCost:[30, 60] },
+  mage:{ name:'Mage', icon:'🔮', cost:40, dmg:18, rate:0.4, range:8, kind:'orb', splash:1.5,
+    levelStats:[{dmg:1.0,rate:1.0,range:1.0},{dmg:1.4,rate:1.15,range:1.15},{dmg:1.9,rate:1.3,range:1.3}],
+    upgradeCost:[55, 100] },
+  cannon:{ name:'Cannon', icon:'💥', cost:55, dmg:28, rate:0.25, range:7, kind:'ball', splash:2.2,
+    levelStats:[{dmg:1.0,rate:1.0,range:1.0},{dmg:1.4,rate:1.15,range:1.15},{dmg:1.9,rate:1.3,range:1.3}],
+    upgradeCost:[70, 130] },
+  frost:{ name:'Frost', icon:'❄️', cost:35, dmg:0, rate:0.6, range:6.5, kind:'frost', slow:0.5,
+    levelStats:[{dmg:1.0,rate:1.0,range:1.0,slowBonus:0.50},{dmg:1.0,rate:1.0,range:1.15,slowBonus:0.42},{dmg:1.0,rate:1.0,range:1.3,slowBonus:0.35}],
+    upgradeCost:[50, 90] }
+};
+
+/* ============================================================
+   PHASES
+   ============================================================ */
+const WORLD_WIDTH = 1600, WORLD_HEIGHT = 1000;
+
+const PHASES = [
+  {
+    name: 'Village Outskirts', icon: '🌱', theme: 'village',
+    region: { x: 30, y: 30, w: 500, h: 400 },
+    enemyPool: ['grunt','grunt','grunt','runner'],
+    bossPool: ['bossGrunt'],
+    markers: [{x:15,y:70},{x:35,y:55},{x:55,y:68},{x:75,y:55},{x:90,y:68}],
+    levels: [
+      {enemyCount:5,hpMul:1.0,speedMul:1.0,rewardMul:1.0,startingGold:80,hasBoss:false},
+      {enemyCount:6,hpMul:1.05,speedMul:1.0,rewardMul:1.0,startingGold:85,hasBoss:false},
+      {enemyCount:8,hpMul:1.1,speedMul:1.05,rewardMul:1.05,startingGold:90,hasBoss:false},
+      {enemyCount:9,hpMul:1.15,speedMul:1.05,rewardMul:1.05,startingGold:95,hasBoss:false},
+      {enemyCount:10,hpMul:1.2,speedMul:1.1,rewardMul:1.1,startingGold:100,hasBoss:true}
+    ]
+  },
+  {
+    name: 'Mountain Pass', icon: '🏔️', theme: 'mountain',
+    region: { x: 560, y: 30, w: 500, h: 400 },
+    enemyPool: ['grunt','grunt','runner','shield'],
+    bossPool: ['bossShield','bossGrunt'],
+    markers: [{x:15,y:78},{x:35,y:65},{x:55,y:50},{x:75,y:38},{x:90,y:28}],
+    levels: [
+      {enemyCount:8,hpMul:1.2,speedMul:1.05,rewardMul:1.15,startingGold:100,hasBoss:false},
+      {enemyCount:10,hpMul:1.3,speedMul:1.1,rewardMul:1.2,startingGold:105,hasBoss:false},
+      {enemyCount:11,hpMul:1.35,speedMul:1.1,rewardMul:1.2,startingGold:110,hasBoss:false},
+      {enemyCount:12,hpMul:1.4,speedMul:1.15,rewardMul:1.25,startingGold:115,hasBoss:false},
+      {enemyCount:12,hpMul:1.5,speedMul:1.2,rewardMul:1.3,startingGold:120,hasBoss:true}
+    ]
+  },
+  {
+    name: 'Stone Bridge', icon: '🌉', theme: 'bridge',
+    region: { x: 1090, y: 30, w: 480, h: 400 },
+    enemyPool: ['grunt','runner','shield','brute'],
+    bossPool: ['bossBrute','bossShield'],
+    markers: [{x:12,y:62},{x:30,y:55},{x:50,y:48},{x:70,y:55},{x:90,y:62}],
+    levels: [
+      {enemyCount:10,hpMul:1.5,speedMul:1.15,rewardMul:1.35,startingGold:120,hasBoss:false},
+      {enemyCount:12,hpMul:1.6,speedMul:1.2,rewardMul:1.4,startingGold:125,hasBoss:false},
+      {enemyCount:13,hpMul:1.7,speedMul:1.2,rewardMul:1.45,startingGold:130,hasBoss:false},
+      {enemyCount:14,hpMul:1.8,speedMul:1.25,rewardMul:1.5,startingGold:135,hasBoss:false},
+      {enemyCount:14,hpMul:1.95,speedMul:1.3,rewardMul:1.55,startingGold:140,hasBoss:true}
+    ]
+  },
+  {
+    name: 'Frozen Ridge', icon: '❄️', theme: 'ice',
+    region: { x: 130, y: 470, w: 640, h: 480 },
+    enemyPool: ['runner','shield','brute','healer'],
+    bossPool: ['bossFrost','bossBrute'],
+    markers: [{x:15,y:70},{x:32,y:55},{x:50,y:42},{x:70,y:55},{x:88,y:68}],
+    levels: [
+      {enemyCount:12,hpMul:2.0,speedMul:1.25,rewardMul:1.6,startingGold:140,hasBoss:false},
+      {enemyCount:13,hpMul:2.15,speedMul:1.3,rewardMul:1.65,startingGold:145,hasBoss:false},
+      {enemyCount:14,hpMul:2.3,speedMul:1.35,rewardMul:1.7,startingGold:150,hasBoss:false},
+      {enemyCount:15,hpMul:2.45,speedMul:1.35,rewardMul:1.75,startingGold:155,hasBoss:false},
+      {enemyCount:15,hpMul:2.65,speedMul:1.4,rewardMul:1.8,startingGold:160,hasBoss:true}
+    ]
+  },
+  {
+    name: 'Dragon Peak', icon: '🐉', theme: 'dragon',
+    region: { x: 820, y: 470, w: 750, h: 480 },
+    enemyPool: ['grunt','shield','brute','healer','runner'],
+    bossPool: ['bossDragon','bossBrute','bossFrost'],
+    markers: [{x:15,y:72},{x:32,y:58},{x:50,y:44},{x:68,y:30},{x:86,y:22}],
+    levels: [
+      {enemyCount:14,hpMul:2.7,speedMul:1.4,rewardMul:1.85,startingGold:160,hasBoss:false},
+      {enemyCount:15,hpMul:2.9,speedMul:1.45,rewardMul:1.9,startingGold:165,hasBoss:false},
+      {enemyCount:16,hpMul:3.1,speedMul:1.5,rewardMul:1.95,startingGold:170,hasBoss:false},
+      {enemyCount:17,hpMul:3.3,speedMul:1.55,rewardMul:2.05,startingGold:175,hasBoss:false},
+      {enemyCount:18,hpMul:3.6,speedMul:1.6,rewardMul:2.2,startingGold:180,hasBoss:true}
+    ]
+  }
+];
+
+const ALL_LEVELS = [];
+PHASES.forEach((phase, phaseIndex) => {
+  phase.levels.forEach((lvl, lvlIndex) => {
+    ALL_LEVELS.push({
+      ...lvl,
+      phaseIndex,
+      phaseName: phase.name,
+      phaseIcon: phase.icon,
+      enemyPool: phase.enemyPool,
+      bossPool: phase.bossPool,
+      levelNumber: phaseIndex * 5 + lvlIndex + 1,
+      markerPos: {
+        x: ((phase.region.x + (phase.markers[lvlIndex].x / 100) * phase.region.w) / WORLD_WIDTH) * 100,
+        y: ((phase.region.y + (phase.markers[lvlIndex].y / 100) * phase.region.h) / WORLD_HEIGHT) * 100
+      }
+    });
+  });
+});
+const TOTAL_LEVELS = ALL_LEVELS.length;
+
+/* ============================================================
+   MASTER WORLD SVG — FIXED version
+   clipPaths defined in top-level <defs> BEFORE use.
+   No nested clipPath inside group.
+   ============================================================ */
+function buildMasterWorldSVG(){
+  return `
+    <svg viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <!-- clipPaths all up here, defined before use -->
+        <clipPath id="clipVillage"><rect x="30" y="30" width="500" height="400" rx="24"/></clipPath>
+        <clipPath id="clipMountain"><rect x="560" y="30" width="500" height="400" rx="24"/></clipPath>
+        <clipPath id="clipBridge"><rect x="1090" y="30" width="480" height="400" rx="24"/></clipPath>
+        <clipPath id="clipIce"><rect x="130" y="470" width="640" height="480" rx="24"/></clipPath>
+        <clipPath id="clipDragon"><rect x="820" y="470" width="750" height="480" rx="24"/></clipPath>
+
+        <!-- gradients -->
+        <linearGradient id="skyVillage" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#8fc2ff"/>
+          <stop offset="55%" stop-color="#c3e0ff"/>
+          <stop offset="100%" stop-color="#e8f3ff"/>
+        </linearGradient>
+        <linearGradient id="skyMountain" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#5a7ab8"/>
+          <stop offset="50%" stop-color="#a8b8d8"/>
+          <stop offset="100%" stop-color="#e0d0c0"/>
+        </linearGradient>
+        <linearGradient id="skyBridge" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#6a8ac0"/>
+          <stop offset="55%" stop-color="#c0a8b8"/>
+          <stop offset="100%" stop-color="#f0d0a0"/>
+        </linearGradient>
+        <linearGradient id="skyIce" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#3a5a8a"/>
+          <stop offset="40%" stop-color="#7a9ac8"/>
+          <stop offset="100%" stop-color="#d8e8f8"/>
+        </linearGradient>
+        <linearGradient id="skyDragon" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#1a0a20"/>
+          <stop offset="50%" stop-color="#5a1a2a"/>
+          <stop offset="100%" stop-color="#c84a2a"/>
+        </linearGradient>
+        <linearGradient id="hillGreen" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#7ac07a"/>
+          <stop offset="100%" stop-color="#3e7a3e"/>
+        </linearGradient>
+        <linearGradient id="rock1" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#8a8fa0"/>
+          <stop offset="100%" stop-color="#4a4a5a"/>
+        </linearGradient>
+        <linearGradient id="rock2" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#6a7080"/>
+          <stop offset="100%" stop-color="#3a3a4a"/>
+        </linearGradient>
+        <linearGradient id="waterBridge" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#4a7aa8"/>
+          <stop offset="100%" stop-color="#1a3a5a"/>
+        </linearGradient>
+        <linearGradient id="ice1" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#c8e0f8"/>
+          <stop offset="100%" stop-color="#6a90c0"/>
+        </linearGradient>
+        <linearGradient id="ice2" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#a8c8f0"/>
+          <stop offset="100%" stop-color="#4a70a0"/>
+        </linearGradient>
+        <linearGradient id="ice3" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#88b0e0"/>
+          <stop offset="100%" stop-color="#2a4a80"/>
+        </linearGradient>
+        <linearGradient id="lavaMount1" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#4a1a2a"/>
+          <stop offset="100%" stop-color="#1a0a10"/>
+        </linearGradient>
+        <linearGradient id="lavaMount2" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#5a2020"/>
+          <stop offset="100%" stop-color="#2a0a10"/>
+        </linearGradient>
+        <radialGradient id="lavaGlow" cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0%" stop-color="#ffb040"/>
+          <stop offset="40%" stop-color="#ff5a2a"/>
+          <stop offset="100%" stop-color="#8a1a1a" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="masterGround" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#1a2a4a"/>
+          <stop offset="100%" stop-color="#0a0f1a"/>
+        </linearGradient>
+      </defs>
+
+      <!-- MASTER BACKGROUND -->
+      <rect width="1600" height="1000" fill="url(#masterGround)"/>
+
+      <!-- Region base outlines (subtle colored borders around each region) -->
+      <rect x="30" y="30" width="500" height="400" rx="24" fill="none" stroke="rgba(255,209,102,.15)" stroke-width="1"/>
+      <rect x="560" y="30" width="500" height="400" rx="24" fill="none" stroke="rgba(255,209,102,.15)" stroke-width="1"/>
+      <rect x="1090" y="30" width="480" height="400" rx="24" fill="none" stroke="rgba(255,209,102,.15)" stroke-width="1"/>
+      <rect x="130" y="470" width="640" height="480" rx="24" fill="none" stroke="rgba(255,209,102,.15)" stroke-width="1"/>
+      <rect x="820" y="470" width="750" height="480" rx="24" fill="none" stroke="rgba(255,209,102,.15)" stroke-width="1"/>
+
+      <!-- === PHASE 1: VILLAGE === -->
+      <g clip-path="url(#clipVillage)">
+        <rect x="30" y="30" width="500" height="400" fill="url(#skyVillage)"/>
+        <circle cx="450" cy="110" r="22" fill="#fffbe0"/>
+        <circle cx="450" cy="110" r="40" fill="url(#lavaGlow)" opacity="0.5"/>
+        <g fill="#ffffff" opacity="0.85">
+          <ellipse cx="120" cy="110" rx="45" ry="12"/>
+          <ellipse cx="155" cy="107" rx="32" ry="14"/>
+          <ellipse cx="90" cy="114" rx="30" ry="10"/>
+          <ellipse cx="320" cy="95" rx="40" ry="11"/>
+        </g>
+        <path d="M30 240 L110 175 L190 240 L280 190 L380 240 L460 200 L530 240 L530 300 L30 300 Z" fill="#7fa8c8"/>
+        <path d="M110 175 L128 190 L92 190 Z" fill="#ffffff"/>
+        <path d="M460 200 L478 214 L442 214 Z" fill="#ffffff"/>
+        <path d="M30 280 Q150 245 300 275 T530 270 L530 430 L30 430 Z" fill="url(#hillGreen)"/>
+        <path d="M30 340 Q200 315 400 335 T530 335 L530 430 L30 430 Z" fill="#2d5a2d"/>
+        <path d="M30 375 Q200 350 400 365 T530 355" fill="none" stroke="#a07442" stroke-width="18" stroke-linecap="round"/>
+        <path d="M30 375 Q200 350 400 365 T530 355" fill="none" stroke="#c99660" stroke-width="10" stroke-linecap="round" stroke-dasharray="2 12"/>
+        <!-- farmhouse -->
+        <g transform="translate(90,310)">
+          <rect x="0" y="10" width="40" height="26" fill="#e6cfa8"/>
+          <polygon points="-5,10 20,-10 45,10" fill="#a05030"/>
+          <rect x="16" y="20" width="10" height="16" fill="#6a3a1a"/>
+        </g>
+        <!-- barn -->
+        <g transform="translate(180,320)">
+          <rect x="0" y="10" width="46" height="30" fill="#b33a30"/>
+          <polygon points="-5,10 23,-12 51,10" fill="#7a2018"/>
+          <rect x="18" y="24" width="12" height="16" fill="#5a1010"/>
+        </g>
+        <!-- windmill -->
+        <g transform="translate(300,290)">
+          <polygon points="18,50 26,50 24,0 20,0" fill="#c9a878"/>
+          <g transform="translate(22,6)">
+            <line x1="0" y1="0" x2="-16" y2="-14" stroke="#5a3a1a" stroke-width="2"/>
+            <line x1="0" y1="0" x2="16" y2="-14" stroke="#5a3a1a" stroke-width="2"/>
+            <line x1="0" y1="0" x2="-16" y2="14" stroke="#5a3a1a" stroke-width="2"/>
+            <line x1="0" y1="0" x2="16" y2="14" stroke="#5a3a1a" stroke-width="2"/>
+            <circle cx="0" cy="0" r="3" fill="#5a3a1a"/>
+          </g>
+        </g>
+        <!-- tavern -->
+        <g transform="translate(420,300)">
+          <rect x="0" y="16" width="60" height="38" fill="#d4b886"/>
+          <polygon points="-6,16 30,-10 66,16" fill="#8a3030"/>
+          <rect x="24" y="30" width="12" height="24" fill="#5a3a1a"/>
+          <rect x="10" y="24" width="8" height="8" fill="#5a7a9a"/>
+          <rect x="42" y="24" width="8" height="8" fill="#5a7a9a"/>
+        </g>
+        <!-- trees -->
+        <circle cx="70" cy="330" r="12" fill="#3a7a3a"/>
+        <rect x="68" y="330" width="4" height="12" fill="#5a3a1a"/>
+        <circle cx="240" cy="315" r="10" fill="#3a7a3a"/>
+        <rect x="238" y="315" width="4" height="10" fill="#5a3a1a"/>
+        <circle cx="500" cy="330" r="12" fill="#3a7a3a"/>
+        <rect x="498" y="330" width="4" height="12" fill="#5a3a1a"/>
+      </g>
+
+      <!-- === PHASE 2: MOUNTAIN === -->
+      <g clip-path="url(#clipMountain)">
+        <rect x="560" y="30" width="500" height="400" fill="url(#skyMountain)"/>
+        <polygon points="580,240 630,170 680,240" fill="#5a6a8a" opacity="0.7"/>
+        <polygon points="630,170 645,185 615,185" fill="#e8ecf5"/>
+        <polygon points="980,240 1040,170 1100,240" fill="#5a6a8a" opacity="0.65"/>
+        <polygon points="1040,170 1055,185 1025,185" fill="#e8ecf5"/>
+        <polygon points="620,430 820,180 1020,430" fill="url(#rock1)"/>
+        <polygon points="820,180 850,220 790,220" fill="#f0f4ff"/>
+        <polygon points="820,180 800,210 840,210" fill="#e0e8f5"/>
+        <polygon points="870,430 990,260 1110,430" fill="url(#rock2)"/>
+        <polygon points="990,260 1010,285 970,285" fill="#f0f4ff"/>
+        <g stroke="#2a2a3a" stroke-width="1" opacity="0.4" fill="none">
+          <path d="M790 240 L810 300 L840 350"/>
+          <path d="M760 270 L780 340"/>
+          <path d="M870 300 L890 360"/>
+          <path d="M960 300 L980 350"/>
+        </g>
+        <polygon points="630,390 620,430 640,430" fill="#1e4a2a"/>
+        <rect x="628" y="405" width="4" height="10" fill="#3a2a1a"/>
+        <polygon points="700,395 690,430 710,430" fill="#2a5a3a"/>
+        <rect x="698" y="408" width="4" height="10" fill="#3a2a1a"/>
+        <polygon points="920,390 910,430 930,430" fill="#1e4a2a"/>
+        <rect x="918" y="405" width="4" height="10" fill="#3a2a1a"/>
+        <polygon points="1000,395 990,430 1010,430" fill="#2a5a3a"/>
+        <rect x="998" y="408" width="4" height="10" fill="#3a2a1a"/>
+      </g>
+
+      <!-- === PHASE 3: BRIDGE === -->
+      <g clip-path="url(#clipBridge)">
+        <rect x="1090" y="30" width="480" height="400" fill="url(#skyBridge)"/>
+        <path d="M1090 260 Q1200 220 1330 250 T1570 230 L1570 320 L1090 320 Z" fill="#6a8a6a" opacity="0.5"/>
+        <path d="M1090 270 Q1200 260 1300 280 L1300 430 L1090 430 Z" fill="#4a6a3a"/>
+        <path d="M1350 280 Q1450 265 1570 270 L1570 430 L1350 430 Z" fill="#4a6a3a"/>
+        <rect x="1300" y="280" width="50" height="150" fill="url(#waterBridge)"/>
+        <path d="M1250 430 Q1250 340 1325 320 Q1400 340 1400 430 L1400 430 L1385 430 Q1385 360 1325 348 Q1265 360 1265 430 Z" fill="#a8a49a"/>
+        <rect x="1220" y="320" width="210" height="24" fill="#7a766a"/>
+        <rect x="1220" y="316" width="210" height="8" fill="#a8a49a"/>
+        <g fill="#8a8680">
+          <rect x="1230" y="300" width="16" height="16"/>
+          <rect x="1258" y="298" width="16" height="16"/>
+          <rect x="1286" y="294" width="16" height="16"/>
+          <rect x="1314" y="292" width="16" height="16"/>
+          <rect x="1342" y="294" width="16" height="16"/>
+          <rect x="1370" y="298" width="16" height="16"/>
+          <rect x="1398" y="300" width="16" height="16"/>
+        </g>
+        <g transform="translate(1310,270)">
+          <rect x="0" y="20" width="34" height="50" fill="#8a8680"/>
+          <polygon points="-6,20 17,-8 40,20" fill="#5a4030"/>
+          <rect x="12" y="34" width="10" height="12" fill="#2a2a30"/>
+        </g>
+        <line x1="1180" y1="360" x2="1180" y2="300" stroke="#5a3a1a" stroke-width="3"/>
+        <polygon points="1180,302 1220,310 1180,322" fill="#a03030"/>
+      </g>
+
+      <!-- === PHASE 4: FROZEN RIDGE === -->
+      <g clip-path="url(#clipIce)">
+        <rect x="130" y="470" width="640" height="480" fill="url(#skyIce)"/>
+        <polygon points="200,700 260,600 320,700" fill="#8aa8d0" opacity="0.6"/>
+        <polygon points="260,600 280,620 240,620" fill="#ffffff"/>
+        <polygon points="680,700 760,610 840,700" fill="#8aa8d0" opacity="0.6"/>
+        <polygon points="760,610 780,630 740,630" fill="#ffffff"/>
+        <polygon points="150,950 320,720 490,950" fill="url(#ice1)"/>
+        <polygon points="320,720 350,750 290,750" fill="#f8fcff"/>
+        <polygon points="450,950 620,750 790,950" fill="url(#ice2)"/>
+        <polygon points="620,750 650,780 590,780" fill="#f8fcff"/>
+        <polygon points="600,950 730,800 860,950" fill="url(#ice3)"/>
+        <polygon points="730,800 748,820 712,820" fill="#f8fcff"/>
+        <g fill="#ffffff" opacity="0.8">
+          <circle cx="230" cy="520" r="3"/>
+          <circle cx="350" cy="560" r="2.5"/>
+          <circle cx="480" cy="530" r="3"/>
+          <circle cx="620" cy="560" r="2.5"/>
+          <circle cx="730" cy="520" r="3"/>
+          <circle cx="270" cy="600" r="2"/>
+          <circle cx="450" cy="640" r="2.5"/>
+          <circle cx="660" cy="620" r="2"/>
+        </g>
+        <path d="M130 920 Q350 890 550 910 T770 900 L770 950 L130 950 Z" fill="#f0f8ff"/>
+        <g transform="translate(220,880)">
+          <polygon points="0,40 -8,10 0,-10 8,10" fill="#e0f0ff" opacity="0.9"/>
+          <polygon points="14,40 8,14 16,-6 22,14" fill="#c0dcff" opacity="0.9"/>
+        </g>
+        <g transform="translate(660,860)">
+          <polygon points="0,40 -10,10 0,-14 10,10" fill="#e0f0ff" opacity="0.9"/>
+        </g>
+      </g>
+
+      <!-- === PHASE 5: DRAGON PEAK === -->
+      <g clip-path="url(#clipDragon)">
+        <rect x="820" y="470" width="750" height="480" fill="url(#skyDragon)"/>
+        <circle cx="1450" cy="560" r="40" fill="#e8c878" opacity="0.85"/>
+        <circle cx="1450" cy="560" r="40" fill="#ffd166" opacity="0.4"/>
+        <polygon points="880,750 950,640 1020,750" fill="#3a1020" opacity="0.85"/>
+        <polygon points="950,640 970,660 930,660" fill="#c8a870"/>
+        <polygon points="1400,750 1480,650 1560,750" fill="#3a1020" opacity="0.85"/>
+        <polygon points="1480,650 1498,672 1462,672" fill="#c8a870"/>
+        <polygon points="850,950 1090,720 1330,950" fill="url(#lavaMount1)"/>
+        <polygon points="1090,720 1130,760 1050,760" fill="#e0c090"/>
+        <ellipse cx="1090" cy="735" rx="55" ry="18" fill="url(#lavaGlow)"/>
+        <polygon points="1180,950 1400,730 1620,950" fill="url(#lavaMount2)"/>
+        <polygon points="1400,730 1440,770 1360,770" fill="#e0c090"/>
+        <ellipse cx="1400" cy="745" rx="65" ry="20" fill="url(#lavaGlow)"/>
+        <path d="M1070 755 Q1090 810 1110 870 T1140 950" fill="none" stroke="#ff5a2a" stroke-width="4" opacity="0.85"/>
+        <path d="M1380 755 Q1400 810 1420 870 T1440 950" fill="none" stroke="#ff5a2a" stroke-width="4" opacity="0.85"/>
+        <ellipse cx="1090" cy="710" rx="35" ry="9" fill="#3a1a2a" opacity="0.6"/>
+        <ellipse cx="1400" cy="720" rx="40" ry="11" fill="#3a1a2a" opacity="0.6"/>
+        <g transform="translate(1400,650) scale(0.7)" fill="#1a0a10">
+          <path d="M0 30 Q-30 10 -40 -10 Q-30 -5 -20 0 Q-10 -10 0 0 Q10 -10 20 0 Q30 -5 40 -10 Q30 10 0 30 Z"/>
+          <ellipse cx="0" cy="20" rx="20" ry="10"/>
+          <polygon points="0,-10 -8,-25 0,-20 8,-25"/>
+        </g>
+        <g fill="#ffd166">
+          <circle cx="980" cy="600" r="2" opacity="0.8"/>
+          <circle cx="1160" cy="650" r="2" opacity="0.75"/>
+          <circle cx="1300" cy="600" r="2.5" opacity="0.8"/>
+          <circle cx="1500" cy="720" r="2" opacity="0.7"/>
+          <circle cx="1060" cy="700" r="1.5" opacity="0.6"/>
+        </g>
+        <path d="M820 950 L820 920 Q1020 900 1220 910 T1570 900 L1570 950 Z" fill="#1a0a10"/>
+      </g>
+
+      <!-- === TRAVELING PATHS === -->
+      <path d="M530 230 Q545 230 560 230" fill="none" stroke="#ffd166" stroke-width="3" stroke-dasharray="4 6" opacity="0.5"/>
+      <path d="M1060 230 Q1075 230 1090 230" fill="none" stroke="#ffd166" stroke-width="3" stroke-dasharray="4 6" opacity="0.5"/>
+      <path d="M450 430 Q450 450 450 470" fill="none" stroke="#ffd166" stroke-width="3" stroke-dasharray="4 6" opacity="0.5"/>
+      <path d="M770 710 Q795 710 820 710" fill="none" stroke="#ffd166" stroke-width="3" stroke-dasharray="4 6" opacity="0.5"/>
+
+      <!-- === COMPASS === -->
+      <g transform="translate(1540,960)" opacity="0.6">
+        <circle cx="0" cy="0" r="28" fill="none" stroke="#ffd166" stroke-width="1"/>
+        <polygon points="0,-24 6,-6 0,-10 -6,-6" fill="#ffd166"/>
+        <polygon points="0,24 6,6 0,10 -6,6" fill="#ffd166" opacity="0.5"/>
+        <polygon points="-24,0 -6,-6 -10,0 -6,6" fill="#ffd166" opacity="0.5"/>
+        <polygon points="24,0 6,-6 10,0 6,6" fill="#ffd166" opacity="0.5"/>
+        <text x="0" y="-30" text-anchor="middle" font-size="10" fill="#ffd166" font-family="serif" font-weight="bold">N</text>
+      </g>
+    </svg>
+  `;
+}
+
+/* ============================================================
+   PROGRESS
+   ============================================================ */
+const STORAGE_KEY = 'mathDefenders3D_progress_v3';
+let progress = { completed: [], unlocked: [0] };
+function loadProgress(){
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if(saved){
+      const parsed = JSON.parse(saved);
+      if(Array.isArray(parsed.completed) && Array.isArray(parsed.unlocked)){
+        progress = parsed;
+        if(!progress.unlocked.includes(0)) progress.unlocked.push(0);
+        return;
+      }
+    }
+  } catch(e){}
+  progress = { completed: [], unlocked: [0] };
+}
+function saveProgress(){ try { localStorage.setItem(STORAGE_KEY, JSON.stringify(progress)); } catch(e){} }
+function isLevelCompleted(idx){ return progress.completed.includes(idx); }
+function isLevelUnlocked(idx){ return progress.unlocked.includes(idx); }
+function markLevelCompleted(idx){
+  if(!progress.completed.includes(idx)) progress.completed.push(idx);
+  const next = idx + 1;
+  if(next < TOTAL_LEVELS && !progress.unlocked.includes(next)) progress.unlocked.push(next);
+  saveProgress();
+}
+function getTotalStars(){ return progress.completed.length * 3; }
+
+/* ============================================================
+   ZOOM STATE
+   ============================================================ */
+let zoomState = { zoomed: false, currentPhaseIndex: -1 };
+let selectedLevelIdx = null;
+
+function computeZoomTransform(region){
+  const vw = window.innerWidth;
+  const vh = window.innerHeight - 70;
+  const scaleX = vw / region.w;
+  const scaleY = vh / region.h;
+  const scale = Math.min(scaleX, scaleY) * 0.85;
+  const cx = region.x + region.w / 2;
+  const cy = region.y + region.h / 2;
+  const worldCenterX = WORLD_WIDTH / 2;
+  const worldCenterY = WORLD_HEIGHT / 2;
+  const dx = cx - worldCenterX;
+  const dy = cy - worldCenterY;
+  return { scale, translateX: -(dx * scale), translateY: -(dy * scale) };
+}
+
+function applyWorldTransform(){
+  const worldEl = document.getElementById('mapWorld');
+  if(!zoomState.zoomed){
+    worldEl.style.transform = 'translate(0, 0) scale(1)';
+    worldEl.classList.remove('zoomed-in');
+  } else {
+    const phase = PHASES[zoomState.currentPhaseIndex];
+    const { scale, translateX, translateY } = computeZoomTransform(phase.region);
+    worldEl.style.transform = `translate(${translateX}px, ${translateY}px) scale(${scale})`;
+    worldEl.classList.add('zoomed-in');
+  }
+}
+
+function zoomToPhase(phaseIndex){
+  zoomState.zoomed = true;
+  zoomState.currentPhaseIndex = phaseIndex;
+  applyWorldTransform();
+  document.getElementById('zoomOutBtn').classList.add('show');
+}
+function zoomToMaster(){
+  zoomState.zoomed = false;
+  zoomState.currentPhaseIndex = -1;
+  applyWorldTransform();
+  document.getElementById('zoomOutBtn').classList.remove('show');
+}
+
+/* ============================================================
+   MAP UI
+   ============================================================ */
+function buildMapUI(){
+  document.getElementById('worldSvg').innerHTML = buildMasterWorldSVG();
+
+  const overlays = document.getElementById('regionOverlays');
+  overlays.innerHTML = '';
+  PHASES.forEach((phase, phaseIndex) => {
+    const region = phase.region;
+    const el = document.createElement('div');
+    el.className = 'region';
+    el.style.left = region.x + 'px';
+    el.style.top = region.y + 'px';
+    el.style.width = region.w + 'px';
+    el.style.height = region.h + 'px';
+
+    let doneCount = 0;
+    for(let i = 0; i < 5; i++) if(isLevelCompleted(phaseIndex * 5 + i)) doneCount++;
+
+    const label = document.createElement('div');
+    label.className = 'region-label';
+    label.innerHTML = `<span class="ic">${phase.icon}</span><span>${phase.name}</span><span class="prog">${doneCount}/5</span>`;
+    el.appendChild(label);
+
+    el.onclick = () => { if(!zoomState.zoomed) zoomToPhase(phaseIndex); };
+    overlays.appendChild(el);
+  });
+
+  const nodesLayer = document.getElementById('allLevelNodes');
+  nodesLayer.innerHTML = '';
+  ALL_LEVELS.forEach((lvl, idx) => {
+    const node = document.createElement('div');
+    node.className = 'level-node';
+    if(isLevelCompleted(idx)) node.classList.add('completed');
+    else if(isLevelUnlocked(idx)) node.classList.add('unlocked');
+    else node.classList.add('locked');
+    if(lvl.hasBoss) node.classList.add('boss');
+    node.style.left = lvl.markerPos.x + '%';
+    node.style.top = lvl.markerPos.y + '%';
+    node.innerHTML = `<span class="lvl-num">${lvl.levelNumber}</span>`;
+    node.onclick = (e) => {
+      e.stopPropagation();
+      if(!isLevelUnlocked(idx)){ toast(`🔒 Complete Level ${idx} first!`); return; }
+      showLevelPreview(idx);
+    };
+    nodesLayer.appendChild(node);
+  });
+
+  mpCleared.textContent = progress.completed.length;
+  mpTotal.textContent = TOTAL_LEVELS;
+  mpBoss.textContent = progress.completed.filter(i => ALL_LEVELS[i].hasBoss).length;
+  mpStars.textContent = getTotalStars();
+}
+
+function showMapScreen(){
+  state.phase = 'map';
+  document.body.classList.add('on-map');
+  buildMapUI();
+  zoomState.zoomed = false;
+  zoomState.currentPhaseIndex = -1;
+  applyWorldTransform();
+  document.getElementById('zoomOutBtn').classList.remove('show');
+  document.getElementById('mapScreen').classList.add('show');
+  document.getElementById('levelPreview').classList.remove('show');
+  if(state.prompt) closePrompt();
+  promptEl.classList.remove('show');
+  tpEl.classList.remove('show');
+  tlEl.classList.remove('show');
+  exitSlowMo();
+}
+function hideMapScreen(){
+  document.getElementById('mapScreen').classList.remove('show');
+  document.body.classList.remove('on-map');
+}
+function showLevelPreview(idx){
+  selectedLevelIdx = idx;
+  const lvl = ALL_LEVELS[idx];
+  const phase = PHASES[lvl.phaseIndex];
+  lpPhase.textContent = `Phase ${lvl.phaseIndex + 1} · ${phase.icon} ${phase.name}`;
+  lpTitle.textContent = `Level ${lvl.levelNumber}`;
+  const uniqueEmojis = [...new Set(lvl.enemyPool)].map(t => ENEMY[t].emoji);
+  lpPreview.textContent = uniqueEmojis.join(' ') + (lvl.hasBoss ? ' 👑' : '');
+  let desc = `${lvl.enemyCount} enemies across ${lvl.phaseName}.`;
+  if(lvl.hasBoss) desc += ' Final wave includes a Boss!';
+  lpDesc.textContent = desc;
+  lpStats.innerHTML = `
+    <div><span>HP ×</span><b>${lvl.hpMul.toFixed(2)}</b></div>
+    <div><span>Speed ×</span><b>${lvl.speedMul.toFixed(2)}</b></div>
+    <div><span>Reward ×</span><b>${lvl.rewardMul.toFixed(2)}</b></div>
+    <div><span>Start 🪙</span><b>${lvl.startingGold}</b></div>
+    <div><span>Waves</span><b>5</b></div>
+    <div><span>Boss</span><b>${lvl.hasBoss ? '👑 Yes' : 'No'}</b></div>
+  `;
+  document.getElementById('levelPreview').classList.add('show');
+}
+lpBack.onclick = () => document.getElementById('levelPreview').classList.remove('show');
+lpStart.onclick = () => {
+  document.getElementById('levelPreview').classList.remove('show');
+  hideMapScreen();
+  loadLevel(selectedLevelIdx);
+};
+document.getElementById('zoomOutBtn').onclick = () => zoomToMaster();
+
+/* ============================================================
+   UI ELEMENT REFS
+   ============================================================ */
+const goldEl = document.getElementById('gold');
+const waveEl = document.getElementById('wave');
+const hpEl = document.getElementById('hp');
+const hpPill = document.getElementById('hpPill');
+const streakEl = document.getElementById('streak');
+const waveFill = document.getElementById('waveFill');
+const promptEl = document.getElementById('prompt');
+const promptQ = document.getElementById('promptQ');
+const promptOpts = document.getElementById('promptOpts');
+const promptFb = document.getElementById('promptFb');
+const promptTime = document.getElementById('promptTime');
+const promptOpEl = document.getElementById('promptOp');
+const toastEl = document.getElementById('toast');
+const dmgFlashEl = document.getElementById('damage-flash');
+const slowmoBadge = document.getElementById('slowmo-badge');
+const levelIndicator = document.getElementById('levelIndicator');
+const tpEl = document.getElementById('towerPanel');
+const tpIcon = document.getElementById('tpIcon');
+const tpName = document.getElementById('tpName');
+const tpLevel = document.getElementById('tpLevel');
+const tpStats = document.getElementById('tpStats');
+const tpUpgrade = document.getElementById('tpUpgrade');
+const tpSell = document.getElementById('tpSell');
+const tpClose = document.getElementById('tpClose');
+const tlEl = document.getElementById('towerList');
+const tlBody = document.getElementById('tlBody');
+const tlClose = document.getElementById('tlClose');
+const mpCleared = document.getElementById('mpCleared');
+const mpTotal = document.getElementById('mpTotal');
+const mpBoss = document.getElementById('mpBoss');
+const mpStars = document.getElementById('mpStars');
+const lpPhase = document.getElementById('lpPhase');
+const lpTitle = document.getElementById('lpTitle');
+const lpDesc = document.getElementById('lpDesc');
+const lpPreview = document.getElementById('lpPreview');
+const lpStats = document.getElementById('lpStats');
+const lpBack = document.getElementById('lpBack');
+const lpStart = document.getElementById('lpStart');
+const overlay = document.getElementById('overlay');
+const ovTitle = document.getElementById('ovTitle');
+const ovSub = document.getElementById('ovSub');
+const ovBtn = document.getElementById('ovBtn');
+
+/* ============================================================
+   STATE
+   ============================================================ */
+let state = {
+  gold:80, castleHP:100, waveIndex:0, stage:1,
+  currentLevelIndex: 0,
+  currentLevel: null,
+  totalWaves: 5,
+  phase:'map',
+  prepTimer:8,
+  waveQueue:[], spawnCooldown:0,
+  enemies:[], towers:[],
+  streak:0, rushTimer:0,
+  prompt:null, running:true,
+  selectedTowerType:null, selectedTower:null, hoveredSlot:null,
+  shakeTime:0,
+  timeScale: 1.0, targetTimeScale: 1.0
+};
+
+/* ============================================================
+   UTILITY
+   ============================================================ */
+function toast(msg){
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastEl._t);
+  toastEl._t = setTimeout(() => toastEl.classList.remove('show'), 1500);
+}
+function updateHUD(){
+  goldEl.textContent = Math.floor(state.gold);
+  const waveNum = Math.min(state.waveIndex+1, state.totalWaves);
+  waveEl.textContent = `${waveNum}/${state.totalWaves}`;
+  hpEl.textContent = Math.max(0, Math.floor(state.castleHP));
+  streakEl.textContent = state.streak;
+  if(state.currentLevel) levelIndicator.textContent = `${state.currentLevel.levelNumber}/${TOTAL_LEVELS}`;
+  else levelIndicator.textContent = `0/${TOTAL_LEVELS}`;
+}
+function enterSlowMo(){ state.targetTimeScale = 0.25; document.body.classList.add('slowmo'); slowmoBadge.classList.add('on'); }
+function exitSlowMo(){ state.targetTimeScale = 1.0; document.body.classList.remove('slowmo'); slowmoBadge.classList.remove('on'); }
+
+/* ============================================================
+   LOAD LEVEL
+   ============================================================ */
+function loadLevel(levelIndex){
+  state.currentLevelIndex = levelIndex;
+  state.currentLevel = ALL_LEVELS[levelIndex];
+  state.gold = state.currentLevel.startingGold;
+  state.castleHP = 100;
+  state.waveIndex = 0;
+  state.totalWaves = 5;
+  state.streak = 0;
+  state.rushTimer = 0;
+  state.enemies = []; state.towers = [];
+  state.phase = 'prep';
+  state.prepTimer = 6;
+  updateHUD();
+  hideMapScreen();
+  const lvl = state.currentLevel;
+  toast(`⚔️ Level ${lvl.levelNumber} · ${lvl.phaseIcon} ${lvl.phaseName}`);
+  schedulePrompt(8);
+}
+
+/* ============================================================
+   MATH PROMPTS
+   ============================================================ */
+function rand(a,b){ return Math.floor(Math.random()*(b-a+1))+a; }
+function makeQuestion(op){
+  let a,b,ans,text;
+  if(op === 'add'){ a=rand(10,50); b=rand(10,50); ans=a+b; text=`${a} + ${b} = ?`; }
+  if(op === 'mul'){ a=rand(2,9);  b=rand(2,9);  ans=a*b; text=`${a} × ${b} = ?`; }
+  if(op === 'sub'){ a=rand(20,60); b=rand(5,20); ans=a-b; text=`${a} − ${b} = ?`; }
+  if(op === 'div'){ b=rand(2,9); ans=rand(2,9); a=b*ans; text=`${a} ÷ ${b} = ?`; }
+  const opts = new Set([ans]);
+  while(opts.size < 4){
+    const off = rand(-Math.max(3,Math.floor(ans*0.3)), Math.max(3,Math.floor(ans*0.3)));
+    if(off===0) continue;
+    if(ans+off >= 0) opts.add(ans+off);
+  }
+  return { text, ans, opts:[...opts].sort(()=>Math.random()-.5), op };
+}
+function pickOp(){ return ['add','add','mul','sub','div'][rand(0,4)]; }
+let promptTimeout;
+function schedulePrompt(delay){
+  clearTimeout(promptTimeout);
+  promptTimeout = setTimeout(() => {
+    if(state.phase === 'map' || state.phase === 'over' || state.phase === 'complete' || state.prompt) return;
+    openPrompt(pickOp());
+  }, delay*1000);
+}
+function openPrompt(op){
+  if(state.phase === 'map') return;
+  enterSlowMo();
+  const q = makeQuestion(op);
+  state.prompt = { q, resolveAt: performance.now() + 8000 };
+  promptOpEl.textContent = op === 'add' ? '➕ Addition' : op === 'mul' ? '✖️ Multiplication' : op === 'sub' ? '➖ Subtraction' : '➗ Division';
+  promptQ.textContent = q.text;
+  promptFb.textContent = ''; promptFb.className = 'prompt-fb';
+  promptOpts.innerHTML = '';
+  q.opts.forEach(o => {
+    const b = document.createElement('button');
+    b.textContent = o;
+    b.onclick = (e) => answerPrompt(o, b, e);
+    promptOpts.appendChild(b);
+  });
+  promptEl.classList.add('show');
+}
+function answerPrompt(choice, btn, e){
+  const p = state.prompt;
+  if(!p) return;
+  [...promptOpts.children].forEach(x => x.disabled = true);
+  const correct = choice === p.q.ans;
+  if(correct){
+    btn.classList.add('correct');
+    promptFb.textContent = '✅ Correct!';
+    promptFb.className = 'prompt-fb good';
+  } else {
+    btn.classList.add('wrong');
+    promptFb.textContent = '❌ Wrong!';
+    promptFb.className = 'prompt-fb bad';
+  }
+  updateHUD();
+  setTimeout(() => { closePrompt(); schedulePrompt(10); }, 800);
+}
+function closePrompt(){
+  promptEl.classList.remove('show');
+  state.prompt = null;
+  exitSlowMo();
+}
+
+/* ============================================================
+   INIT
+   ============================================================ */
+loadProgress();
+updateHUD();
+showMapScreen();
+</script>
+</body>
+</html>
