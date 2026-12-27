@@ -1290,10 +1290,10 @@ let scene, camera, renderer, slotMeshes = [], fx = [], lastAnswer = 0;
 const geo = {}, mats = {};
 const LOOK = {
   village: { grass:0x7cbf4f, path:0xd9b77a, leaf:0x3f8f46, rock:0x9a9c94, sky:0x9fd3ff, tree:'round' },
-  mountain:{ grass:0x8a9a6a, path:0xbfa888, leaf:0x2f6b48, rock:0x8b8f9c, sky:0xb9c8e0, tree:'pine' },
+  mountain:{ tint:0xd8e0d0, grass:0x8a9a6a, path:0xbfa888, leaf:0x2f6b48, rock:0x8b8f9c, sky:0xb9c8e0, tree:'pine' },
   bridge:  { grass:0x6aa878, path:0xcbb89a, leaf:0x357a55, rock:0x8d8a84, sky:0xf3d3ac, tree:'round' },
-  ice:     { grass:0xdcecf7, path:0x9fb9d6, leaf:0x5f93a8, rock:0xb8d8f0, sky:0x8fb4dd, tree:'pine' },
-  dragon:  { grass:0x4b3540, path:0x8a5a48, leaf:0x2a1a22, rock:0x6a4a52, sky:0x5a2030, tree:'pine' }
+  ice:     { tint:0xb8e0ff, grass:0xdcecf7, path:0x9fb9d6, leaf:0x5f93a8, rock:0xb8d8f0, sky:0x8fb4dd, tree:'pine' },
+  dragon:  { tint:0x9a6a70, grass:0x4b3540, path:0x8a5a48, leaf:0x2a1a22, rock:0x6a4a52, sky:0x5a2030, tree:'pine' }
 };
 let decor, clock = 0;
 const UNIT = {
@@ -1332,10 +1332,15 @@ function buildField(theme){
   // seeded, so each region's scenery stays put between visits
   let seed = theme.length*97;
   const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647;
-  for(let i = 0, placed = 0; i < 600 && placed < 75; i++){
+  for(let i = 0, placed = 0; i < 600 && placed < 55; i++){
     const x = rnd()*30-15, z = rnd()*20-10, k = 0.7+rnd()*0.7;
     if(nearPath(x,z,2) || SLOTS.some(p => Math.hypot(x-p[0], z-p[1]) < 2.7) || (x > 11 && Math.abs(z-3) < 3.5)) continue;
     placed++;
+    if(RIGS.tree_single_A){
+      const rock = placed % 5 === 0, name = rock ? (placed % 2 ? 'rock_single_A' : 'rock_single_C') : (placed % 3 ? 'tree_single_A' : 'tree_single_B');
+      prop(decor, name, x, 0, z, (rock ? 1 : 1.3)*k, rnd()*6, c.tint);
+      continue;
+    }
     if(placed % 4 === 0){ part(decor,'rock',c.rock,[x,0.2*k,z],[0.6*k,0.45*k,0.5*k]).rotation.y = rnd()*6; continue; }
     if(placed % 3 === 0){ part(decor,'cone',c.leaf,[x,0.18,z],[0.2,0.4,0.2]); continue; }
     part(decor,'cyl',0x6e4a2e,[x,0.35*k,z],[0.14*k,0.7*k,0.14*k]);
@@ -1345,6 +1350,9 @@ function buildField(theme){
       part(decor,'ball',c.leaf,[x+0.3*k,1.55*k,z],[0.42*k,0.42*k,0.42*k]);
     }
   }
+  // mountains along the far edge
+  for(let x=-12;x<=12;x+=6) prop(decor,'mountain_A',x,-0.4,-13.5,6.5,x,c.tint);
+  if(prop(decor,'building_castle_blue',14,0,3,4.2,-Math.PI/2)) return;
   // castle: keep, gate, corner towers with battlements and flags
   const stone = 0xd8d2c4, roof = 0xc94a4a, [cx,cz] = [13.6, 3];
   part(decor,'box',stone,[cx,1.2,cz],[2.2,2.4,3.4]);
@@ -1384,6 +1392,22 @@ function makeRig(name, tint=0xffffff, hide){
   const action = clip => mixer.clipAction(THREE.AnimationClip.findByName(RIGS[name].animations, clip));
   return { obj, mixer, action };
 }
+const propMats = {};
+// place a static model scaled to a given width; returns its height, or 0 if it isn't loaded
+function prop(parent, name, x, y, z, width, turn=0, tint=0xffffff){
+  if(!RIGS[name]) return 0;
+  const o = RIGS[name].scene.clone();
+  const box = new THREE.Box3().setFromObject(o), size = box.getSize(new THREE.Vector3());
+  const k = width/Math.max(size.x, size.z);
+  o.traverse(m => {
+    if(!m.isMesh) return;
+    const map = m.material.map; if(map) map.encoding = THREE.LinearEncoding;
+    m.material = propMats[name+tint] || (propMats[name+tint] = new THREE.MeshLambertMaterial({map, color:tint}));
+    m.castShadow = m.receiveShadow = true;
+  });
+  o.scale.setScalar(k); o.rotation.y = turn; o.position.set(x, y - box.min.y*k, z); parent.add(o);
+  return size.y*k;
+}
 function once(a){ a.reset().setLoop(THREE.LoopOnce); a.clampWhenFinished = true; return a.play(); }
 
 function towerModel(type, x, z){
@@ -1411,12 +1435,22 @@ function towerModel(type, x, z){
     part(head,'gem',0x8fe3ff,[0,2.0,0],[0.5,1.2,0.5]);
     [0,1,2].forEach(i => part(head,'gem',0xd8f6ff,[Math.cos(i*2.1)*0.75,1.3,Math.sin(i*2.1)*0.75],[0.18,0.45,0.18]));
   }
+  const base = {archer:'building_tower_base_green', mage:'building_tower_base_blue', cannon:'building_tower_base_red', frost:'building_tower_base_blue'}[type];
+  let top = 0;
+  if(RIGS[base]){
+    g.children.filter(o => o !== head).forEach(o => g.remove(o));
+    top = prop(g, base, 0, 0, 0, 1.8);
+    // cannon and crystal sit on top of the stone base
+    if(type === 'cannon') head.position.y = top - 1.3;
+    if(type === 'frost') head.position.y = top - 0.7;
+    head.userData.y = head.position.y;
+  }
   const rider = type === 'archer' ? ['Rogue_Hooded', /Knife|1H_Crossbow|Throwable/, 1.8, '2H_Ranged_Shoot']
     : type === 'mage' ? ['Mage', /Spellbook|1H_Wand/, 2.3, 'Spellcast_Shoot'] : null;
   if(rider && RIGS[rider[0]]){
     const [name, hide, y, clip] = rider, r = makeRig(name, 0xffffff, hide);
-    head.clear(); r.obj.position.y = y; r.obj.scale.setScalar(0.8); head.add(r.obj);
-    if(type === 'mage') g.children.filter(o => o.geometry === geo.cone).forEach(o => g.remove(o));
+    head.clear(); r.obj.position.y = top || y; r.obj.scale.setScalar(0.8); head.add(r.obj);
+    if(type === 'mage' && !top) g.children.filter(o => o.geometry === geo.cone).forEach(o => g.remove(o));
     const idle = r.action('Idle').play(), shoot = r.action(clip);
     r.mixer.addEventListener('finished', () => { shoot.stop(); idle.play(); });
     g.userData.mixer = r.mixer;
@@ -1702,8 +1736,8 @@ function update(real){
     if(u.aim !== undefined) h.rotation.y += Math.atan2(Math.sin(u.aim-h.rotation.y), Math.cos(u.aim-h.rotation.y))*Math.min(1, dt*14);
     if(u.mixer) u.mixer.update(dt);
     else if(t.type === 'cannon' || t.type === 'archer'){
-      h.position.set(-Math.sin(h.rotation.y)*u.kick*0.25, 0, -Math.cos(h.rotation.y)*u.kick*0.25);
-    } else { h.rotation.y += dt*(1 + u.kick*8); h.position.y = Math.sin(clock*2+t.slot)*0.12 + u.kick*0.2; }
+      h.position.set(-Math.sin(h.rotation.y)*u.kick*0.25, h.userData.y || 0, -Math.cos(h.rotation.y)*u.kick*0.25);
+    } else { h.rotation.y += dt*(1 + u.kick*8); h.position.y = (h.userData.y || 0) + Math.sin(clock*2+t.slot)*0.12 + u.kick*0.2; }
   }
   if(state.phase !== 'prep' && state.phase !== 'wave') return;
 
