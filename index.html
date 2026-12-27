@@ -17,7 +17,7 @@
 
   /* MAP SCREEN */
   .map-screen{
-    position:fixed; inset:0; background:#0a1026;
+    position:fixed; inset:0;
     z-index:60; display:none; overflow:hidden;
   }
   .map-screen.show{display:block;}
@@ -47,61 +47,9 @@
   }
   .map-progress-summary .mp-pill b{color:var(--gold);}
 
-  .map-viewport{
-    position:absolute; inset:0; overflow:hidden;
-    display:flex; align-items:center; justify-content:center;
-    padding-top:70px;
-  }
-  .map-world{
-    position:relative;
-    width:1600px; height:1000px; flex-shrink:0;
-    transform-origin: 50% 50%;
-    transition: transform 0.9s cubic-bezier(.22,.85,.28,1);
-    will-change: transform;
-  }
-  .map-world .world-svg{
-    position:absolute; inset:0; width:100%; height:100%;
-    display:block; pointer-events:none;
-  }
-  .map-world .world-svg svg{
-    width:100%; height:100%; display:block;
-  }
-  .region{
-    position:absolute;
-    border:2px dashed rgba(255,209,102,.25);
-    border-radius:24px;
-    cursor:pointer;
-    transition: border-color .3s, background .3s, box-shadow .3s;
-    z-index:2;
-  }
-  .region:hover{
-    border-color: rgba(255,209,102,.8);
-    background: rgba(255,209,102,.05);
-    box-shadow: 0 0 40px rgba(255,209,102,.25);
-  }
-  .region-label{
-    position:absolute; top:-10px; left:14px;
-    background:rgba(11,16,38,.9); backdrop-filter:blur(6px);
-    border:1px solid rgba(255,209,102,.4);
-    padding:5px 12px; border-radius:999px;
-    font-weight:800; font-size:.85rem; color:#fff;
-    display:flex; align-items:center; gap:6px;
-    white-space:nowrap;
-    transition: transform .3s;
-  }
-  .region-label .ic{ font-size:1rem; }
-  .region-label .prog{ color:var(--gold); font-size:.75rem; margin-left:4px; }
-  .map-world.zoomed-in .region{
-    border-color: transparent;
-    background: transparent;
-    box-shadow: none;
-    cursor: default;
-    pointer-events: none;
-  }
-  .map-world.zoomed-in .region-label{
-    transform: scale(.55);
-    transform-origin: left top;
-    opacity: .65;
+  .region-pin{
+    position:absolute; transform:translate(-50%,-50%); white-space:nowrap; cursor:pointer;
+    background:#151b3de6; color:#fff; border:2px solid var(--gold); border-radius:999px; padding:7px 12px; font-weight:800; font-size:.82rem;
   }
   .level-node{
     position:absolute; transform:translate(-50%, -50%);
@@ -112,9 +60,7 @@
     font-weight:900; font-size:1rem; color:#aab3e0;
     cursor:pointer; transition:transform .2s, box-shadow .2s, border-color .2s;
     user-select:none; z-index:3;
-    pointer-events: none;
   }
-  .map-world.zoomed-in .level-node{ pointer-events: auto; }
   .level-node:hover{ transform:translate(-50%, -50%) scale(1.18); }
   .level-node.locked{ background:#141a35; color:#4a5280; border-color:#2a3050; opacity:.55; cursor:not-allowed; }
   .level-node.unlocked{
@@ -145,7 +91,7 @@
     filter:drop-shadow(0 2px 4px #000);
   }
   .zoom-controls{
-    position:absolute; top:14px; left:14px; z-index:5;
+    position:absolute; bottom:24px; left:50%; transform:translateX(-50%); white-space:nowrap; z-index:5;
     display:flex; gap:8px; align-items:center;
   }
   .zoom-btn{
@@ -439,7 +385,7 @@
   <div class="map-screen" id="mapScreen">
     <div class="map-header">
       <h1>🗺️ Campaign World Map</h1>
-      <div class="subtitle">Click a region to zoom in</div>
+      <div class="subtitle">Tap a region to see its levels</div>
       <div class="map-progress-summary">
         <div class="mp-pill">🏁 <b id="mpCleared">0</b> / <b id="mpTotal">25</b></div>
         <div class="mp-pill">👑 <b id="mpBoss">0</b> bosses</div>
@@ -451,13 +397,7 @@
       <button class="zoom-btn" id="zoomOutBtn">← Back to Master Map</button>
     </div>
 
-    <div class="map-viewport">
-      <div class="map-world" id="mapWorld">
-        <div class="world-svg" id="worldSvg"></div>
-        <div id="regionOverlays"></div>
-        <div id="allLevelNodes"></div>
-      </div>
-    </div>
+    <div id="mapPins"></div>
   </div>
 
   <div class="level-preview" id="levelPreview">
@@ -518,15 +458,11 @@ const TOWER = {
 /* ============================================================
    PHASES
    ============================================================ */
-const WORLD_WIDTH = 1600, WORLD_HEIGHT = 1000;
-
 const PHASES = [
   {
     name: 'Village Outskirts', icon: '🌱', theme: 'village',
-    region: { x: 30, y: 30, w: 500, h: 400 },
     enemyPool: ['grunt','grunt','grunt','runner'],
     bossPool: ['bossGrunt'],
-    markers: [{x:15,y:70},{x:35,y:55},{x:55,y:68},{x:75,y:55},{x:90,y:68}],
     levels: [
       {enemyCount:5,hpMul:1.0,speedMul:1.0,rewardMul:1.0,startingGold:80,hasBoss:false},
       {enemyCount:6,hpMul:1.05,speedMul:1.0,rewardMul:1.0,startingGold:85,hasBoss:false},
@@ -537,10 +473,8 @@ const PHASES = [
   },
   {
     name: 'Mountain Pass', icon: '🏔️', theme: 'mountain',
-    region: { x: 560, y: 30, w: 500, h: 400 },
     enemyPool: ['grunt','grunt','runner','shield'],
     bossPool: ['bossShield','bossGrunt'],
-    markers: [{x:15,y:78},{x:35,y:65},{x:55,y:50},{x:75,y:38},{x:90,y:28}],
     levels: [
       {enemyCount:8,hpMul:1.2,speedMul:1.05,rewardMul:1.15,startingGold:100,hasBoss:false},
       {enemyCount:10,hpMul:1.3,speedMul:1.1,rewardMul:1.2,startingGold:105,hasBoss:false},
@@ -551,10 +485,8 @@ const PHASES = [
   },
   {
     name: 'Stone Bridge', icon: '🌉', theme: 'bridge',
-    region: { x: 1090, y: 30, w: 480, h: 400 },
     enemyPool: ['grunt','runner','shield','brute'],
     bossPool: ['bossBrute','bossShield'],
-    markers: [{x:12,y:62},{x:30,y:55},{x:50,y:48},{x:70,y:55},{x:90,y:62}],
     levels: [
       {enemyCount:10,hpMul:1.5,speedMul:1.15,rewardMul:1.35,startingGold:120,hasBoss:false},
       {enemyCount:12,hpMul:1.6,speedMul:1.2,rewardMul:1.4,startingGold:125,hasBoss:false},
@@ -565,10 +497,8 @@ const PHASES = [
   },
   {
     name: 'Frozen Ridge', icon: '❄️', theme: 'ice',
-    region: { x: 130, y: 470, w: 640, h: 480 },
     enemyPool: ['runner','shield','brute','healer'],
     bossPool: ['bossFrost','bossBrute'],
-    markers: [{x:15,y:70},{x:32,y:55},{x:50,y:42},{x:70,y:55},{x:88,y:68}],
     levels: [
       {enemyCount:12,hpMul:2.0,speedMul:1.25,rewardMul:1.6,startingGold:140,hasBoss:false},
       {enemyCount:13,hpMul:2.15,speedMul:1.3,rewardMul:1.65,startingGold:145,hasBoss:false},
@@ -579,10 +509,8 @@ const PHASES = [
   },
   {
     name: 'Dragon Peak', icon: '🐉', theme: 'dragon',
-    region: { x: 820, y: 470, w: 750, h: 480 },
     enemyPool: ['grunt','shield','brute','healer','runner'],
     bossPool: ['bossDragon','bossBrute','bossFrost'],
-    markers: [{x:15,y:72},{x:32,y:58},{x:50,y:44},{x:68,y:30},{x:86,y:22}],
     levels: [
       {enemyCount:14,hpMul:2.7,speedMul:1.4,rewardMul:1.85,startingGold:160,hasBoss:false},
       {enemyCount:15,hpMul:2.9,speedMul:1.45,rewardMul:1.9,startingGold:165,hasBoss:false},
@@ -603,314 +531,11 @@ PHASES.forEach((phase, phaseIndex) => {
       phaseIcon: phase.icon,
       enemyPool: phase.enemyPool,
       bossPool: phase.bossPool,
-      levelNumber: phaseIndex * 5 + lvlIndex + 1,
-      markerPos: {
-        x: ((phase.region.x + (phase.markers[lvlIndex].x / 100) * phase.region.w) / WORLD_WIDTH) * 100,
-        y: ((phase.region.y + (phase.markers[lvlIndex].y / 100) * phase.region.h) / WORLD_HEIGHT) * 100
-      }
+      levelNumber: phaseIndex * 5 + lvlIndex + 1
     });
   });
 });
 const TOTAL_LEVELS = ALL_LEVELS.length;
-
-/* ============================================================
-   MASTER WORLD SVG — FIXED version
-   clipPaths defined in top-level <defs> BEFORE use.
-   No nested clipPath inside group.
-   ============================================================ */
-function buildMasterWorldSVG(){
-  return `
-    <svg viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
-      <defs>
-        <!-- clipPaths all up here, defined before use -->
-        <clipPath id="clipVillage"><rect x="30" y="30" width="500" height="400" rx="24"/></clipPath>
-        <clipPath id="clipMountain"><rect x="560" y="30" width="500" height="400" rx="24"/></clipPath>
-        <clipPath id="clipBridge"><rect x="1090" y="30" width="480" height="400" rx="24"/></clipPath>
-        <clipPath id="clipIce"><rect x="130" y="470" width="640" height="480" rx="24"/></clipPath>
-        <clipPath id="clipDragon"><rect x="820" y="470" width="750" height="480" rx="24"/></clipPath>
-
-        <!-- gradients -->
-        <linearGradient id="skyVillage" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#8fc2ff"/>
-          <stop offset="55%" stop-color="#c3e0ff"/>
-          <stop offset="100%" stop-color="#e8f3ff"/>
-        </linearGradient>
-        <linearGradient id="skyMountain" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#5a7ab8"/>
-          <stop offset="50%" stop-color="#a8b8d8"/>
-          <stop offset="100%" stop-color="#e0d0c0"/>
-        </linearGradient>
-        <linearGradient id="skyBridge" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#6a8ac0"/>
-          <stop offset="55%" stop-color="#c0a8b8"/>
-          <stop offset="100%" stop-color="#f0d0a0"/>
-        </linearGradient>
-        <linearGradient id="skyIce" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#3a5a8a"/>
-          <stop offset="40%" stop-color="#7a9ac8"/>
-          <stop offset="100%" stop-color="#d8e8f8"/>
-        </linearGradient>
-        <linearGradient id="skyDragon" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#1a0a20"/>
-          <stop offset="50%" stop-color="#5a1a2a"/>
-          <stop offset="100%" stop-color="#c84a2a"/>
-        </linearGradient>
-        <linearGradient id="hillGreen" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#7ac07a"/>
-          <stop offset="100%" stop-color="#3e7a3e"/>
-        </linearGradient>
-        <linearGradient id="rock1" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#8a8fa0"/>
-          <stop offset="100%" stop-color="#4a4a5a"/>
-        </linearGradient>
-        <linearGradient id="rock2" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#6a7080"/>
-          <stop offset="100%" stop-color="#3a3a4a"/>
-        </linearGradient>
-        <linearGradient id="waterBridge" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#4a7aa8"/>
-          <stop offset="100%" stop-color="#1a3a5a"/>
-        </linearGradient>
-        <linearGradient id="ice1" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#c8e0f8"/>
-          <stop offset="100%" stop-color="#6a90c0"/>
-        </linearGradient>
-        <linearGradient id="ice2" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#a8c8f0"/>
-          <stop offset="100%" stop-color="#4a70a0"/>
-        </linearGradient>
-        <linearGradient id="ice3" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#88b0e0"/>
-          <stop offset="100%" stop-color="#2a4a80"/>
-        </linearGradient>
-        <linearGradient id="lavaMount1" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#4a1a2a"/>
-          <stop offset="100%" stop-color="#1a0a10"/>
-        </linearGradient>
-        <linearGradient id="lavaMount2" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#5a2020"/>
-          <stop offset="100%" stop-color="#2a0a10"/>
-        </linearGradient>
-        <radialGradient id="lavaGlow" cx="0.5" cy="0.5" r="0.5">
-          <stop offset="0%" stop-color="#ffb040"/>
-          <stop offset="40%" stop-color="#ff5a2a"/>
-          <stop offset="100%" stop-color="#8a1a1a" stop-opacity="0"/>
-        </radialGradient>
-        <linearGradient id="masterGround" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#1a2a4a"/>
-          <stop offset="100%" stop-color="#0a0f1a"/>
-        </linearGradient>
-      </defs>
-
-      <!-- MASTER BACKGROUND -->
-      <rect width="1600" height="1000" fill="url(#masterGround)"/>
-
-      <!-- Region base outlines (subtle colored borders around each region) -->
-      <rect x="30" y="30" width="500" height="400" rx="24" fill="none" stroke="rgba(255,209,102,.15)" stroke-width="1"/>
-      <rect x="560" y="30" width="500" height="400" rx="24" fill="none" stroke="rgba(255,209,102,.15)" stroke-width="1"/>
-      <rect x="1090" y="30" width="480" height="400" rx="24" fill="none" stroke="rgba(255,209,102,.15)" stroke-width="1"/>
-      <rect x="130" y="470" width="640" height="480" rx="24" fill="none" stroke="rgba(255,209,102,.15)" stroke-width="1"/>
-      <rect x="820" y="470" width="750" height="480" rx="24" fill="none" stroke="rgba(255,209,102,.15)" stroke-width="1"/>
-
-      <!-- === PHASE 1: VILLAGE === -->
-      <g clip-path="url(#clipVillage)">
-        <rect x="30" y="30" width="500" height="400" fill="url(#skyVillage)"/>
-        <circle cx="450" cy="110" r="22" fill="#fffbe0"/>
-        <circle cx="450" cy="110" r="40" fill="url(#lavaGlow)" opacity="0.5"/>
-        <g fill="#ffffff" opacity="0.85">
-          <ellipse cx="120" cy="110" rx="45" ry="12"/>
-          <ellipse cx="155" cy="107" rx="32" ry="14"/>
-          <ellipse cx="90" cy="114" rx="30" ry="10"/>
-          <ellipse cx="320" cy="95" rx="40" ry="11"/>
-        </g>
-        <path d="M30 240 L110 175 L190 240 L280 190 L380 240 L460 200 L530 240 L530 300 L30 300 Z" fill="#7fa8c8"/>
-        <path d="M110 175 L128 190 L92 190 Z" fill="#ffffff"/>
-        <path d="M460 200 L478 214 L442 214 Z" fill="#ffffff"/>
-        <path d="M30 280 Q150 245 300 275 T530 270 L530 430 L30 430 Z" fill="url(#hillGreen)"/>
-        <path d="M30 340 Q200 315 400 335 T530 335 L530 430 L30 430 Z" fill="#2d5a2d"/>
-        <path d="M30 375 Q200 350 400 365 T530 355" fill="none" stroke="#a07442" stroke-width="18" stroke-linecap="round"/>
-        <path d="M30 375 Q200 350 400 365 T530 355" fill="none" stroke="#c99660" stroke-width="10" stroke-linecap="round" stroke-dasharray="2 12"/>
-        <!-- farmhouse -->
-        <g transform="translate(90,310)">
-          <rect x="0" y="10" width="40" height="26" fill="#e6cfa8"/>
-          <polygon points="-5,10 20,-10 45,10" fill="#a05030"/>
-          <rect x="16" y="20" width="10" height="16" fill="#6a3a1a"/>
-        </g>
-        <!-- barn -->
-        <g transform="translate(180,320)">
-          <rect x="0" y="10" width="46" height="30" fill="#b33a30"/>
-          <polygon points="-5,10 23,-12 51,10" fill="#7a2018"/>
-          <rect x="18" y="24" width="12" height="16" fill="#5a1010"/>
-        </g>
-        <!-- windmill -->
-        <g transform="translate(300,290)">
-          <polygon points="18,50 26,50 24,0 20,0" fill="#c9a878"/>
-          <g transform="translate(22,6)">
-            <line x1="0" y1="0" x2="-16" y2="-14" stroke="#5a3a1a" stroke-width="2"/>
-            <line x1="0" y1="0" x2="16" y2="-14" stroke="#5a3a1a" stroke-width="2"/>
-            <line x1="0" y1="0" x2="-16" y2="14" stroke="#5a3a1a" stroke-width="2"/>
-            <line x1="0" y1="0" x2="16" y2="14" stroke="#5a3a1a" stroke-width="2"/>
-            <circle cx="0" cy="0" r="3" fill="#5a3a1a"/>
-          </g>
-        </g>
-        <!-- tavern -->
-        <g transform="translate(420,300)">
-          <rect x="0" y="16" width="60" height="38" fill="#d4b886"/>
-          <polygon points="-6,16 30,-10 66,16" fill="#8a3030"/>
-          <rect x="24" y="30" width="12" height="24" fill="#5a3a1a"/>
-          <rect x="10" y="24" width="8" height="8" fill="#5a7a9a"/>
-          <rect x="42" y="24" width="8" height="8" fill="#5a7a9a"/>
-        </g>
-        <!-- trees -->
-        <circle cx="70" cy="330" r="12" fill="#3a7a3a"/>
-        <rect x="68" y="330" width="4" height="12" fill="#5a3a1a"/>
-        <circle cx="240" cy="315" r="10" fill="#3a7a3a"/>
-        <rect x="238" y="315" width="4" height="10" fill="#5a3a1a"/>
-        <circle cx="500" cy="330" r="12" fill="#3a7a3a"/>
-        <rect x="498" y="330" width="4" height="12" fill="#5a3a1a"/>
-      </g>
-
-      <!-- === PHASE 2: MOUNTAIN === -->
-      <g clip-path="url(#clipMountain)">
-        <rect x="560" y="30" width="500" height="400" fill="url(#skyMountain)"/>
-        <polygon points="580,240 630,170 680,240" fill="#5a6a8a" opacity="0.7"/>
-        <polygon points="630,170 645,185 615,185" fill="#e8ecf5"/>
-        <polygon points="980,240 1040,170 1100,240" fill="#5a6a8a" opacity="0.65"/>
-        <polygon points="1040,170 1055,185 1025,185" fill="#e8ecf5"/>
-        <polygon points="620,430 820,180 1020,430" fill="url(#rock1)"/>
-        <polygon points="820,180 850,220 790,220" fill="#f0f4ff"/>
-        <polygon points="820,180 800,210 840,210" fill="#e0e8f5"/>
-        <polygon points="870,430 990,260 1110,430" fill="url(#rock2)"/>
-        <polygon points="990,260 1010,285 970,285" fill="#f0f4ff"/>
-        <g stroke="#2a2a3a" stroke-width="1" opacity="0.4" fill="none">
-          <path d="M790 240 L810 300 L840 350"/>
-          <path d="M760 270 L780 340"/>
-          <path d="M870 300 L890 360"/>
-          <path d="M960 300 L980 350"/>
-        </g>
-        <polygon points="630,390 620,430 640,430" fill="#1e4a2a"/>
-        <rect x="628" y="405" width="4" height="10" fill="#3a2a1a"/>
-        <polygon points="700,395 690,430 710,430" fill="#2a5a3a"/>
-        <rect x="698" y="408" width="4" height="10" fill="#3a2a1a"/>
-        <polygon points="920,390 910,430 930,430" fill="#1e4a2a"/>
-        <rect x="918" y="405" width="4" height="10" fill="#3a2a1a"/>
-        <polygon points="1000,395 990,430 1010,430" fill="#2a5a3a"/>
-        <rect x="998" y="408" width="4" height="10" fill="#3a2a1a"/>
-      </g>
-
-      <!-- === PHASE 3: BRIDGE === -->
-      <g clip-path="url(#clipBridge)">
-        <rect x="1090" y="30" width="480" height="400" fill="url(#skyBridge)"/>
-        <path d="M1090 260 Q1200 220 1330 250 T1570 230 L1570 320 L1090 320 Z" fill="#6a8a6a" opacity="0.5"/>
-        <path d="M1090 270 Q1200 260 1300 280 L1300 430 L1090 430 Z" fill="#4a6a3a"/>
-        <path d="M1350 280 Q1450 265 1570 270 L1570 430 L1350 430 Z" fill="#4a6a3a"/>
-        <rect x="1300" y="280" width="50" height="150" fill="url(#waterBridge)"/>
-        <path d="M1250 430 Q1250 340 1325 320 Q1400 340 1400 430 L1400 430 L1385 430 Q1385 360 1325 348 Q1265 360 1265 430 Z" fill="#a8a49a"/>
-        <rect x="1220" y="320" width="210" height="24" fill="#7a766a"/>
-        <rect x="1220" y="316" width="210" height="8" fill="#a8a49a"/>
-        <g fill="#8a8680">
-          <rect x="1230" y="300" width="16" height="16"/>
-          <rect x="1258" y="298" width="16" height="16"/>
-          <rect x="1286" y="294" width="16" height="16"/>
-          <rect x="1314" y="292" width="16" height="16"/>
-          <rect x="1342" y="294" width="16" height="16"/>
-          <rect x="1370" y="298" width="16" height="16"/>
-          <rect x="1398" y="300" width="16" height="16"/>
-        </g>
-        <g transform="translate(1310,270)">
-          <rect x="0" y="20" width="34" height="50" fill="#8a8680"/>
-          <polygon points="-6,20 17,-8 40,20" fill="#5a4030"/>
-          <rect x="12" y="34" width="10" height="12" fill="#2a2a30"/>
-        </g>
-        <line x1="1180" y1="360" x2="1180" y2="300" stroke="#5a3a1a" stroke-width="3"/>
-        <polygon points="1180,302 1220,310 1180,322" fill="#a03030"/>
-      </g>
-
-      <!-- === PHASE 4: FROZEN RIDGE === -->
-      <g clip-path="url(#clipIce)">
-        <rect x="130" y="470" width="640" height="480" fill="url(#skyIce)"/>
-        <polygon points="200,700 260,600 320,700" fill="#8aa8d0" opacity="0.6"/>
-        <polygon points="260,600 280,620 240,620" fill="#ffffff"/>
-        <polygon points="680,700 760,610 840,700" fill="#8aa8d0" opacity="0.6"/>
-        <polygon points="760,610 780,630 740,630" fill="#ffffff"/>
-        <polygon points="150,950 320,720 490,950" fill="url(#ice1)"/>
-        <polygon points="320,720 350,750 290,750" fill="#f8fcff"/>
-        <polygon points="450,950 620,750 790,950" fill="url(#ice2)"/>
-        <polygon points="620,750 650,780 590,780" fill="#f8fcff"/>
-        <polygon points="600,950 730,800 860,950" fill="url(#ice3)"/>
-        <polygon points="730,800 748,820 712,820" fill="#f8fcff"/>
-        <g fill="#ffffff" opacity="0.8">
-          <circle cx="230" cy="520" r="3"/>
-          <circle cx="350" cy="560" r="2.5"/>
-          <circle cx="480" cy="530" r="3"/>
-          <circle cx="620" cy="560" r="2.5"/>
-          <circle cx="730" cy="520" r="3"/>
-          <circle cx="270" cy="600" r="2"/>
-          <circle cx="450" cy="640" r="2.5"/>
-          <circle cx="660" cy="620" r="2"/>
-        </g>
-        <path d="M130 920 Q350 890 550 910 T770 900 L770 950 L130 950 Z" fill="#f0f8ff"/>
-        <g transform="translate(220,880)">
-          <polygon points="0,40 -8,10 0,-10 8,10" fill="#e0f0ff" opacity="0.9"/>
-          <polygon points="14,40 8,14 16,-6 22,14" fill="#c0dcff" opacity="0.9"/>
-        </g>
-        <g transform="translate(660,860)">
-          <polygon points="0,40 -10,10 0,-14 10,10" fill="#e0f0ff" opacity="0.9"/>
-        </g>
-      </g>
-
-      <!-- === PHASE 5: DRAGON PEAK === -->
-      <g clip-path="url(#clipDragon)">
-        <rect x="820" y="470" width="750" height="480" fill="url(#skyDragon)"/>
-        <circle cx="1450" cy="560" r="40" fill="#e8c878" opacity="0.85"/>
-        <circle cx="1450" cy="560" r="40" fill="#ffd166" opacity="0.4"/>
-        <polygon points="880,750 950,640 1020,750" fill="#3a1020" opacity="0.85"/>
-        <polygon points="950,640 970,660 930,660" fill="#c8a870"/>
-        <polygon points="1400,750 1480,650 1560,750" fill="#3a1020" opacity="0.85"/>
-        <polygon points="1480,650 1498,672 1462,672" fill="#c8a870"/>
-        <polygon points="850,950 1090,720 1330,950" fill="url(#lavaMount1)"/>
-        <polygon points="1090,720 1130,760 1050,760" fill="#e0c090"/>
-        <ellipse cx="1090" cy="735" rx="55" ry="18" fill="url(#lavaGlow)"/>
-        <polygon points="1180,950 1400,730 1620,950" fill="url(#lavaMount2)"/>
-        <polygon points="1400,730 1440,770 1360,770" fill="#e0c090"/>
-        <ellipse cx="1400" cy="745" rx="65" ry="20" fill="url(#lavaGlow)"/>
-        <path d="M1070 755 Q1090 810 1110 870 T1140 950" fill="none" stroke="#ff5a2a" stroke-width="4" opacity="0.85"/>
-        <path d="M1380 755 Q1400 810 1420 870 T1440 950" fill="none" stroke="#ff5a2a" stroke-width="4" opacity="0.85"/>
-        <ellipse cx="1090" cy="710" rx="35" ry="9" fill="#3a1a2a" opacity="0.6"/>
-        <ellipse cx="1400" cy="720" rx="40" ry="11" fill="#3a1a2a" opacity="0.6"/>
-        <g transform="translate(1400,650) scale(0.7)" fill="#1a0a10">
-          <path d="M0 30 Q-30 10 -40 -10 Q-30 -5 -20 0 Q-10 -10 0 0 Q10 -10 20 0 Q30 -5 40 -10 Q30 10 0 30 Z"/>
-          <ellipse cx="0" cy="20" rx="20" ry="10"/>
-          <polygon points="0,-10 -8,-25 0,-20 8,-25"/>
-        </g>
-        <g fill="#ffd166">
-          <circle cx="980" cy="600" r="2" opacity="0.8"/>
-          <circle cx="1160" cy="650" r="2" opacity="0.75"/>
-          <circle cx="1300" cy="600" r="2.5" opacity="0.8"/>
-          <circle cx="1500" cy="720" r="2" opacity="0.7"/>
-          <circle cx="1060" cy="700" r="1.5" opacity="0.6"/>
-        </g>
-        <path d="M820 950 L820 920 Q1020 900 1220 910 T1570 900 L1570 950 Z" fill="#1a0a10"/>
-      </g>
-
-      <!-- === TRAVELING PATHS === -->
-      <path d="M530 230 Q545 230 560 230" fill="none" stroke="#ffd166" stroke-width="3" stroke-dasharray="4 6" opacity="0.5"/>
-      <path d="M1060 230 Q1075 230 1090 230" fill="none" stroke="#ffd166" stroke-width="3" stroke-dasharray="4 6" opacity="0.5"/>
-      <path d="M450 430 Q450 450 450 470" fill="none" stroke="#ffd166" stroke-width="3" stroke-dasharray="4 6" opacity="0.5"/>
-      <path d="M770 710 Q795 710 820 710" fill="none" stroke="#ffd166" stroke-width="3" stroke-dasharray="4 6" opacity="0.5"/>
-
-      <!-- === COMPASS === -->
-      <g transform="translate(1540,960)" opacity="0.6">
-        <circle cx="0" cy="0" r="28" fill="none" stroke="#ffd166" stroke-width="1"/>
-        <polygon points="0,-24 6,-6 0,-10 -6,-6" fill="#ffd166"/>
-        <polygon points="0,24 6,6 0,10 -6,6" fill="#ffd166" opacity="0.5"/>
-        <polygon points="-24,0 -6,-6 -10,0 -6,6" fill="#ffd166" opacity="0.5"/>
-        <polygon points="24,0 6,-6 10,0 6,6" fill="#ffd166" opacity="0.5"/>
-        <text x="0" y="-30" text-anchor="middle" font-size="10" fill="#ffd166" font-family="serif" font-weight="bold">N</text>
-      </g>
-    </svg>
-  `;
-}
 
 /* ============================================================
    PROGRESS
@@ -942,102 +567,101 @@ function markLevelCompleted(idx){
 }
 function getTotalStars(){ return progress.completed.length * 3; }
 
-/* ============================================================
-   ZOOM STATE
-   ============================================================ */
-let zoomState = { zoomed: false, currentPhaseIndex: -1 };
 let selectedLevelIdx = null;
 
-function computeZoomTransform(region){
-  const vw = window.innerWidth;
-  const vh = window.innerHeight - 70;
-  const scaleX = vw / region.w;
-  const scaleY = vh / region.h;
-  const scale = Math.min(scaleX, scaleY) * 0.85;
-  const cx = region.x + region.w / 2;
-  const cy = region.y + region.h / 2;
-  const worldCenterX = WORLD_WIDTH / 2;
-  const worldCenterY = WORLD_HEIGHT / 2;
-  const dx = cx - worldCenterX;
-  const dy = cy - worldCenterY;
-  return { scale, translateX: -(dx * scale), translateY: -(dy * scale) };
-}
-
-function applyWorldTransform(){
-  const worldEl = document.getElementById('mapWorld');
-  if(!zoomState.zoomed){
-    worldEl.style.transform = `scale(${Math.min(1, innerWidth/WORLD_WIDTH, (innerHeight-70)/WORLD_HEIGHT)})`;
-    worldEl.classList.remove('zoomed-in');
-  } else {
-    const phase = PHASES[zoomState.currentPhaseIndex];
-    const { scale, translateX, translateY } = computeZoomTransform(phase.region);
-    worldEl.style.transform = `translate(${translateX}px, ${translateY}px) scale(${scale})`;
-    worldEl.classList.add('zoomed-in');
-  }
-}
-
-function zoomToPhase(phaseIndex){
-  zoomState.zoomed = true;
-  zoomState.currentPhaseIndex = phaseIndex;
-  applyWorldTransform();
-  document.getElementById('zoomOutBtn').classList.add('show');
-}
-function zoomToMaster(){
-  zoomState.zoomed = false;
-  zoomState.currentPhaseIndex = -1;
-  applyWorldTransform();
-  document.getElementById('zoomOutBtn').classList.remove('show');
-}
-
 /* ============================================================
-   MAP UI
+   CAMPAIGN MAP (3D). Level buttons are HTML, pinned over the 3D stops each frame.
    ============================================================ */
+const ISLANDS = [[-21,-5],[-10.5,5.5],[0,-5],[10.5,5.5],[21,-5]];
+const STOPS = [[-3.2,1.5],[-1.7,-1.8],[0,1.6],[1.8,-1.6],[3.3,1.2]];
+const stopPos = i => { const [x,z] = ISLANDS[Math.floor(i/5)], [a,b] = STOPS[i%5]; return new THREE.Vector3(x+a, 0.35, z+b); };
+let mapScene, mapCamera, mapFocus = -1, pins = [], mapMixers = [];
+const mapLook = new THREE.Vector3();
+
+function buildMapScene(){
+  mapScene = new THREE.Scene(); mapScene.background = new THREE.Color(0x4aa3d8); mapMixers = [];
+  mapScene.add(new THREE.HemisphereLight(0xffffff, 0x556644, 0.55));
+  const sun = new THREE.DirectionalLight(0xfff0d0, 0.6); sun.position.set(-12,30,14); sun.castShadow = true;
+  Object.assign(sun.shadow.camera, {left:-32, right:32, top:32, bottom:-32});
+  sun.shadow.mapSize.set(2048,2048); sun.shadow.bias = -0.001; mapScene.add(sun);
+  PHASES.forEach((phase, p) => {
+    const c = LOOK[phase.theme], [x,z] = ISLANDS[p];
+    part(mapScene,'cyl',c.grass,[x,-0.35,z],[5.8,0.7,5.8]);
+    part(mapScene,'taper',0x8a6040,[x,-1.6,z],[5.6,-1.8,5.6]);
+    // scenery sits on an outer ring, clear of the level stops
+    for(let j=0;j<16;j++){
+      const a = j/16*Math.PI*2 + p, r = 4.6 + (j%3)*0.3, px = x+Math.cos(a)*r, pz = z+Math.sin(a)*r;
+      const rock = j%5 === 0;
+      if(!prop(mapScene, rock ? 'rock_single_A' : j%2 ? 'tree_single_A' : 'tree_single_B', px, 0, pz, rock ? 0.8 : 1.2, j, c.tint))
+        part(mapScene, rock ? 'rock' : 'cone', rock ? c.rock : c.leaf, [px,0.5,pz], [0.5,1,0.5]);
+    }
+    if(p === 1 || p > 2) prop(mapScene,'mountain_A', x+0.3, 0, z-3.8, 4, p, c.tint);
+    if(p === 0) prop(mapScene,'building_castle_blue', x-0.3, 0, z-3.7, 2.6, 0);
+    if(p === 2) part(mapScene,'box',0x3f8fd0,[x,0.02,z],[1.2,0.05,11]);
+  });
+  // road of stepping stones; planks where it crosses water
+  for(let i=0;i<TOTAL_LEVELS-1;i++){
+    const a = stopPos(i), b = stopPos(i+1), bridge = i%5 === 4, n = bridge ? 12 : 4;
+    for(let j=1;j<n;j++){
+      const q = a.clone().lerp(b, j/n);
+      const s = part(mapScene, bridge ? 'box' : 'cyl', bridge ? 0x9a6a3a : 0xd9b77a, [q.x, 0.05, q.z], bridge ? [0.4,0.15,1.3] : [0.22,0.08,0.22]);
+      s.rotation.y = Math.atan2(-(b.z-a.z), b.x-a.x);
+    }
+  }
+  ALL_LEVELS.forEach((lvl, i) => {
+    const q = stopPos(i);
+    part(mapScene,'cyl', isLevelCompleted(i) ? 0x3ddc97 : isLevelUnlocked(i) ? 0xffd166 : 0x777a88, [q.x,0.15,q.z], [0.6,0.3,0.6]);
+    if(lvl.hasBoss && RIGS.Skeleton_Warrior){
+      const r = makeRig('Skeleton_Warrior', TINT[lvl.bossPool[0]]);
+      r.obj.position.set(q.x+1, 0, q.z-0.6); r.obj.scale.setScalar(0.8);
+      r.action('Idle').play(); mapScene.add(r.obj); mapMixers.push(r.mixer);
+    }
+  });
+}
+
+function mapGoal(){
+  const tall = mapCamera.aspect < 1;
+  const [x,z] = mapFocus < 0 ? [0,0] : ISLANDS[mapFocus];
+  const d = Math.max(1, (mapFocus < 0 ? (tall ? 0.56 : 1.75) : (tall ? 0.8 : 1.5))/mapCamera.aspect);
+  const off = mapFocus < 0 ? (tall ? [-30,55,0] : [0,42,34]) : (tall ? [-9,20,0] : [0,15,13]);
+  return { look:new THREE.Vector3(x,0,z), pos:new THREE.Vector3(x+off[0]*d, off[1]*d, z+off[2]*d) };
+}
+function renderMap(dt){
+  const {look, pos} = mapGoal(), k = Math.min(1, dt*5);
+  mapCamera.position.lerp(pos, k); mapLook.lerp(look, k); mapCamera.lookAt(mapLook);
+  mapMixers.forEach(m => m.update(dt));
+  for(const pin of pins){
+    const v = pin.pos.clone().project(mapCamera);
+    pin.el.style.left = (v.x+1)/2*innerWidth + 'px';
+    pin.el.style.top = (1-v.y)/2*innerHeight + 'px';
+  }
+  renderer.render(mapScene, mapCamera);
+}
+function focusRegion(p){
+  mapFocus = p;
+  pins.forEach(pin => pin.el.style.display = (pin.level ? pin.region === p : p < 0) ? '' : 'none');
+  document.getElementById('zoomOutBtn').classList.toggle('show', p >= 0);
+}
 function buildMapUI(){
-  document.getElementById('worldSvg').innerHTML = buildMasterWorldSVG();
-
-  const overlays = document.getElementById('regionOverlays');
-  overlays.innerHTML = '';
-  PHASES.forEach((phase, phaseIndex) => {
-    const region = phase.region;
-    const el = document.createElement('div');
-    el.className = 'region';
-    el.style.left = region.x + 'px';
-    el.style.top = region.y + 'px';
-    el.style.width = region.w + 'px';
-    el.style.height = region.h + 'px';
-
-    let doneCount = 0;
-    for(let i = 0; i < 5; i++) if(isLevelCompleted(phaseIndex * 5 + i)) doneCount++;
-
-    const label = document.createElement('div');
-    label.className = 'region-label';
-    label.innerHTML = `<span class="ic">${phase.icon}</span><span>${phase.name}</span><span class="prog">${doneCount}/5</span>`;
-    el.appendChild(label);
-
-    el.onclick = () => { if(!zoomState.zoomed) zoomToPhase(phaseIndex); };
-    overlays.appendChild(el);
+  if(!mapCamera) mapCamera = new THREE.PerspectiveCamera(40, innerWidth/innerHeight, 0.1, 400);
+  buildMapScene();
+  const layer = document.getElementById('mapPins'); layer.innerHTML = ''; pins = [];
+  const add = (el, pos, region, level) => { layer.appendChild(el); pins.push({el, pos, region, level}); };
+  PHASES.forEach((phase, p) => {
+    const done = [0,1,2,3,4].filter(i => isLevelCompleted(p*5+i)).length;
+    const el = document.createElement('button'); el.className = 'region-pin';
+    el.textContent = `${phase.icon} ${phase.name} ${done}/5`;
+    el.onclick = () => focusRegion(p);
+    add(el, new THREE.Vector3(ISLANDS[p][0], 1.5, ISLANDS[p][1]), p, false);
   });
-
-  const nodesLayer = document.getElementById('allLevelNodes');
-  nodesLayer.innerHTML = '';
   ALL_LEVELS.forEach((lvl, idx) => {
-    const node = document.createElement('div');
-    node.className = 'level-node';
-    if(isLevelCompleted(idx)) node.classList.add('completed');
-    else if(isLevelUnlocked(idx)) node.classList.add('unlocked');
-    else node.classList.add('locked');
-    if(lvl.hasBoss) node.classList.add('boss');
-    node.style.left = lvl.markerPos.x + '%';
-    node.style.top = lvl.markerPos.y + '%';
-    node.innerHTML = `<span class="lvl-num">${lvl.levelNumber}</span>`;
-    node.onclick = (e) => {
-      e.stopPropagation();
-      if(!isLevelUnlocked(idx)){ toast(`🔒 Complete Level ${idx} first!`); return; }
-      showLevelPreview(idx);
-    };
-    nodesLayer.appendChild(node);
+    const node = document.createElement('button');
+    node.className = 'level-node ' + (isLevelCompleted(idx) ? 'completed' : isLevelUnlocked(idx) ? 'unlocked' : 'locked') + (lvl.hasBoss ? ' boss' : '');
+    node.textContent = lvl.levelNumber;
+    node.onclick = () => isLevelUnlocked(idx) ? showLevelPreview(idx) : toast(`🔒 Complete Level ${idx} first!`);
+    add(node, stopPos(idx).setY(0.9), lvl.phaseIndex, true);
   });
-
+  focusRegion(mapFocus);
   mpCleared.textContent = progress.completed.length;
   mpTotal.textContent = TOTAL_LEVELS;
   mpBoss.textContent = progress.completed.filter(i => ALL_LEVELS[i].hasBoss).length;
@@ -1049,10 +673,8 @@ function showMapScreen(){
   clearTimeout(promptTimeout);
   document.body.classList.add('on-map');
   buildMapUI();
-  zoomState.zoomed = false;
-  zoomState.currentPhaseIndex = -1;
-  applyWorldTransform();
-  document.getElementById('zoomOutBtn').classList.remove('show');
+  mapFocus = -1;
+  focusRegion(-1);
   document.getElementById('mapScreen').classList.add('show');
   document.getElementById('levelPreview').classList.remove('show');
   if(state.prompt) closePrompt();
@@ -1139,7 +761,7 @@ lpStart.onclick = () => {
   hideMapScreen();
   loadLevel(selectedLevelIdx);
 };
-document.getElementById('zoomOutBtn').onclick = () => zoomToMaster();
+document.getElementById('zoomOutBtn').onclick = () => focusRegion(-1);
 
 /* ============================================================
    STATE
@@ -1376,7 +998,11 @@ function loadRigs(){
   if(typeof MODELS === 'undefined' || !THREE.GLTFLoader || !THREE.SkeletonUtils) return;
   for(const [name, b64] of Object.entries(MODELS)){
     const bytes = Uint8Array.from(atob(b64), ch => ch.charCodeAt(0));
-    new THREE.GLTFLoader().parse(bytes.buffer, '', gltf => RIGS[name] = gltf, err => console.warn(name, err));
+    new THREE.GLTFLoader().parse(bytes.buffer, '', gltf => {
+      RIGS[name] = gltf;
+      // the map is on screen while models load: redraw it once they are all in
+      if(Object.keys(RIGS).length === Object.keys(MODELS).length && state.phase === 'map') buildMapUI();
+    }, err => console.warn(name, err));
   }
 }
 function makeRig(name, tint=0xffffff, hide){
@@ -1520,7 +1146,7 @@ function resize(){
     camera.position.set(0, 25*d, 19*d); camera.lookAt(0,0,1);
   }
   camera.updateProjectionMatrix();
-  if(zoomState.zoomed || document.body.classList.contains('on-map')) applyWorldTransform();
+  if(mapCamera){ mapCamera.aspect = camera.aspect; mapCamera.updateProjectionMatrix(); }
 }
 
 /* ---------- towers ---------- */
@@ -1812,7 +1438,9 @@ let lastFrame = performance.now();
 function loop(now){
   update(Math.min(0.05, Math.max(0, (now-lastFrame)/1000)));
   lastFrame = now;
-  renderer.render(scene, camera);
+  if(document.body.classList.contains('on-map')) renderMap(Math.min(0.05, Math.max(0, (now-(loop.prev||now))/1000)));
+  else renderer.render(scene, camera);
+  loop.prev = now;
   requestAnimationFrame(loop);
 }
 
