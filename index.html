@@ -306,6 +306,13 @@
   }
   #slowmo-badge{position:fixed; top:68px; left:50%; transform:translateX(-50%); z-index:19; font-size:.75rem; font-weight:800; opacity:0; pointer-events:none;}
   #slowmo-badge.on{opacity:1;}
+  #landing{z-index:80; background:rgba(8,14,38,.78);}
+  #landing h1{font-size:clamp(1.6rem,7vw,2.6rem);}
+  #yearGrid{display:grid; grid-template-columns:repeat(3,1fr); gap:12px; width:min(460px,100%); margin-top:18px;}
+  #yearGrid button{padding:16px 6px; border-radius:16px; border:2px solid #3a4480; background:#232b55; color:var(--text); font-size:1.15rem; font-weight:900; cursor:pointer;}
+  #yearGrid button small{display:block; font-size:.75rem; font-weight:600; color:#aab3e0;}
+  #yearGrid button:hover, #yearGrid button.selected{border-color:var(--gold); background:#3a2a80;}
+  #yearBtn{position:absolute; bottom:80px; left:50%; transform:translateX(-50%); z-index:5; white-space:nowrap;}
   @media (max-width:640px){
     .topbar .title{display:none;} .wavebar{top:92px;} #slowmo-badge{top:108px;}
     .buildbar{width:100%;} .btn{padding:8px 10px;}
@@ -398,6 +405,7 @@
     </div>
 
     <div id="mapPins"></div>
+    <button class="btn" id="yearBtn"></button>
   </div>
 
   <div class="level-preview" id="levelPreview">
@@ -412,6 +420,12 @@
         <button class="lp-start" id="lpStart">⚔️ Start Battle</button>
       </div>
     </div>
+  </div>
+
+  <div class="screen show" id="landing">
+    <h1>🏰 Math Defenders 3D</h1>
+    <p>Choose your school year to begin</p>
+    <div id="yearGrid"></div>
   </div>
 
   <div class="screen" id="overlay">
@@ -831,12 +845,29 @@ function loadLevel(levelIndex){
    MATH PROMPTS
    ============================================================ */
 function rand(a,b){ return Math.floor(Math.random()*(b-a+1))+a; }
-function makeQuestion(op){
-  let a,b,ans,text;
-  if(op === 'add'){ a=rand(10,50); b=rand(10,50); ans=a+b; text=`${a} + ${b} = ?`; }
-  if(op === 'mul'){ a=rand(2,9);  b=rand(2,9);  ans=a*b; text=`${a} × ${b} = ?`; }
-  if(op === 'sub'){ a=rand(20,60); b=rand(5,20); ans=a-b; text=`${a} − ${b} = ?`; }
-  if(op === 'div'){ b=rand(2,9); ans=rand(2,9); a=b*ans; text=`${a} ÷ ${b} = ?`; }
+const YEAR_KEY = 'mathDefenders3D_year';
+let year = 0;
+try { year = Number(localStorage.getItem(YEAR_KEY)) || 0; } catch(e){}
+const OPS = { 1:['add','sub'], 2:['add','sub','mul'], 3:['add','sub','mul','div'], 4:['add','sub','mul','div'],
+  5:['add','sub','mul','div','mix'], 6:['mul','div','mix','percent'] };
+const SECONDS = { 1:15, 2:15, 3:12, 4:12, 5:15, 6:15 };
+// region 0..4 widens the number range within a year
+function makeQuestion(op, y = year || 1, region = state.currentLevel?.phaseIndex || 0){
+  const step = region/4;                       // 0 at the first region, 1 at the last
+  const top = (lo, hi) => Math.round(lo + (hi-lo)*step);
+  const sum = [10, top(10,20), top(30,100), top(200,1000), top(1000,5000), top(5000,20000)][y-1];
+  const table = [0, 0, top(3,5), top(6,9), top(9,12), top(12,15), top(12,20)][y];
+  let a,b,c,ans,text;
+  if(op === 'add'){ ans=rand(Math.ceil(sum/3),sum); a=rand(1,ans-1); b=ans-a; text=`${a} + ${b}`; }
+  if(op === 'sub'){ a=rand(Math.ceil(sum/3),sum); b=rand(1,a); ans=a-b; text=`${a} − ${b}`; }
+  if(op === 'mul'){
+    a = y === 2 ? [2,5,10][rand(0,2)] : y >= 4 ? rand(11, top(20,60)) : rand(2,table);
+    b = y === 2 ? rand(1,table+2) : rand(2, Math.min(table,12)); ans=a*b; text=`${a} × ${b}`;
+  }
+  if(op === 'div'){ b=rand(2,Math.min(table,12)); ans=rand(2, y >= 4 ? top(12,40) : table); a=b*ans; text=`${a} ÷ ${b}`; }
+  if(op === 'mix'){ a=rand(2,top(20,60)); b=rand(2,9); c=rand(2,9); ans=a+b*c; text=`${a} + ${b} × ${c}`; }
+  if(op === 'percent'){ a=[10,25,50,20,75][rand(0,top(2,4))]; b=rand(1,top(10,30))*20; ans=a*b/100; text=`${a}% of ${b}`; }
+  text += ' = ?';
   const opts = new Set([ans]);
   while(opts.size < 4){
     const off = rand(-Math.max(3,Math.floor(ans*0.3)), Math.max(3,Math.floor(ans*0.3)));
@@ -845,7 +876,7 @@ function makeQuestion(op){
   }
   return { text, ans, opts:[...opts].sort(()=>Math.random()-.5), op };
 }
-function pickOp(){ return ['add','add','mul','sub','div'][rand(0,4)]; }
+function pickOp(){ const ops = OPS[year || 1]; return ops[rand(0,ops.length-1)]; }
 let promptTimeout;
 function schedulePrompt(delay){
   clearTimeout(promptTimeout);
@@ -858,8 +889,8 @@ function openPrompt(op){
   if(state.phase === 'map') return;
   enterSlowMo();
   const q = makeQuestion(op);
-  state.prompt = { q, resolveAt: performance.now() + 8000 };
-  promptOpEl.textContent = op === 'add' ? '➕ Addition' : op === 'mul' ? '✖️ Multiplication' : op === 'sub' ? '➖ Subtraction' : '➗ Division';
+  state.prompt = { q, resolveAt: performance.now() + SECONDS[year || 1]*1000 };
+  promptOpEl.textContent = {add:'➕ Addition', sub:'➖ Subtraction', mul:'✖️ Multiplication', div:'➗ Division', mix:'🔀 Mixed', percent:'％ Percentage'}[op];
   promptQ.textContent = q.text;
   promptFb.textContent = ''; promptFb.className = 'prompt-fb';
   promptOpts.innerHTML = '';
@@ -1449,6 +1480,26 @@ function loop(now){
    ============================================================ */
 loadProgress();
 updateHUD();
+function showLanding(){
+  document.querySelectorAll('#yearGrid button').forEach((b,i) => b.classList.toggle('selected', i+1 === year));
+  document.getElementById('landing').classList.add('show');
+}
+function chooseYear(y){
+  year = y;
+  try { localStorage.setItem(YEAR_KEY, y); } catch(e){}
+  document.getElementById('yearBtn').textContent = `🎓 Year ${y} · Change`;
+  document.getElementById('landing').classList.remove('show');
+}
+for(let y=1; y<=6; y++){
+  const b = document.createElement('button');
+  b.innerHTML = `Year ${y}<small>Age ${y+6}</small>`;
+  b.onclick = () => chooseYear(y);
+  document.getElementById('yearGrid').appendChild(b);
+}
+document.getElementById('yearBtn').onclick = showLanding;
+if(year) document.getElementById('yearBtn').textContent = `🎓 Year ${year} · Change`;
+showLanding();
+
 initScene();
 loadRigs();
 showMapScreen();
