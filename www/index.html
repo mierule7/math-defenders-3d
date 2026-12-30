@@ -143,6 +143,7 @@
   .lp-actions .lp-start{ background:linear-gradient(90deg, var(--accent), var(--gold)); border-color:var(--gold); color:#0b1026; }
   .lp-actions .lp-back{ background:#232b55; border-color:#3a4480; color:var(--text); }
 
+  body.on-map .dmg,
   body.on-map .topbar,
   body.on-map .wavebar,
   body.on-map .buildbar,
@@ -296,7 +297,7 @@
   .tl-row .tl-lvl{color:var(--gold); font-weight:800; font-size:.85rem;}
   .tl-empty{text-align:center; color:#aab3e0; font-size:.85rem; padding:16px;}
   .dmg{
-    position:fixed; font-weight:900; font-size:1.1rem; z-index:45;
+    position:fixed; font-weight:900; font-size:1.1rem; z-index:18;
     pointer-events:none; animation:dmgFloat .8s ease-out forwards;
     text-shadow:0 2px 6px #000;
   }
@@ -1379,10 +1380,24 @@ function removeEnemy(e){
   if(e.hp > 0) scene.remove(e.mesh); else die(e);
   state.enemies.splice(state.enemies.indexOf(e), 1);
 }
+// floating damage numbers: white = normal, gold = big, blue = blocked by a boss shield
+function showDamage(e, amount){
+  if(document.querySelectorAll('.dmg').length >= 20) return;      // keep busy waves readable and fast
+  const v = e.mesh.position.clone().setY(e.size*4.5).project(camera);
+  const n = document.createElement('div'); n.className = 'dmg'; n.textContent = Math.max(1, Math.round(amount));
+  n.style.left = (v.x+1)/2*innerWidth + (Math.random()*24-12) + 'px';
+  n.style.top = (1-v.y)/2*innerHeight + 'px';
+  n.style.color = e.shields > 0 ? '#8fd8ff' : amount >= 20 ? '#ffd166' : '#fff';
+  if(amount >= 20) n.style.fontSize = '1.5rem';
+  n.onanimationend = () => n.remove();
+  document.body.appendChild(n);
+}
 function hurt(e, dmg){
   if(!state.enemies.includes(e)) return;
   e.hit = 0.15;
-  e.hp -= e.shields > 0 ? dmg*0.25 : dmg;   // boss shields soak 75% until broken by correct answers
+  const dealt = e.shields > 0 ? dmg*0.25 : dmg;
+  showDamage(e, dealt);
+  e.hp -= dealt;   // boss shields soak 75% until broken by correct answers
   if(e.hp <= 0){
     state.gold += Math.round(e.reward * state.currentLevel.rewardMul);
     removeEnemy(e); updateHUD();
@@ -1472,6 +1487,7 @@ function endLevel(won){
   overlay.classList.add('show');
 }
 function clearBattle(){
+  document.querySelectorAll('.dmg').forEach(n => n.remove());
   state.enemies.forEach(e => scene.remove(e.mesh, e.bar));
   state.towers.forEach(t => scene.remove(...t.parts));
   fx.forEach(f => detach(f.obj));
