@@ -40,7 +40,7 @@
   }
 
   // a cheerful pentatonic loop; faster during battle
-  const TUNE = [0,2,4,2, 5,4,2,0, 3,2,0,2, 4,5,4,2], SCALE = [262,294,330,392,440,523], BASS = [131,110,87,98];
+  const TUNE = [0,2,4,2, 5,4,2,0, 3,2,0,2, 4,5,4,2], SCALE = [262,294,330,392,440,523], BASS = [262,220,175,196];
   function music() {
     if (!ctx || !on.music || ctx.state !== 'running') return;
     const step = state.phase === 'wave' ? 0.22 : 0.32;
@@ -57,7 +57,10 @@
     if (!ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
-      ctx = new AC(); out = ctx.createGain(); out.connect(ctx.destination);
+      ctx = new AC();
+      // loud enough for phone speakers; the compressor stops overlapping notes from distorting
+      const limit = ctx.createDynamicsCompressor(); limit.connect(ctx.destination);
+      out = ctx.createGain(); out.gain.value = 4; out.connect(limit);
       setInterval(music, 100);
     }
     if (ctx.state === 'suspended' && !document.hidden) ctx.resume();
@@ -89,6 +92,7 @@
       b.className = 'btn'; b.textContent = icon; b.setAttribute('aria-label', label);
       const paint = () => { b.style.opacity = on[key] ? 1 : 0.35; b.setAttribute('aria-pressed', on[key]); };
       b.onclick = () => {
+        setTimeout(() => play('coin'), 50);        // lets the player hear that sound works
         on[key] = !on[key]; paint();
         try { localStorage.setItem('mathDefenders3D_sound', JSON.stringify(on)); } catch (e) {}
       };
