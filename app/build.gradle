@@ -1,0 +1,24 @@
+plugins { id 'com.android.application' }
+def ks = System.getenv('KEYSTORE_FILE')
+android {
+  namespace 'my.mathdefenders'
+  compileSdk 36
+  defaultConfig {
+    applicationId 'my.mathdefenders'
+    minSdk 26
+    targetSdk 36
+    versionCode((System.getenv('VERSION_CODE') ?: '1') as int)
+    versionName(System.getenv('VERSION_NAME') ?: '0.1-dev')
+  }
+  sourceSets { main { assets.srcDirs = ['../www'] } }
+  signingConfigs {
+    if (ks) release {
+      storeFile file(ks)
+      storePassword System.getenv('KEYSTORE_PASSWORD')
+      keyAlias System.getenv('KEY_ALIAS')
+      keyPassword System.getenv('KEY_PASSWORD')
+    }
+  }
+  buildTypes { release { if (ks) signingConfig signingConfigs.release } }
+  lint { abortOnError true }
+}

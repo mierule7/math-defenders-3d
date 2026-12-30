@@ -1,0 +1,1510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob: data:">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Math Defenders 3D</title>
+<style>
+  :root{
+    --bg:#0a0f22; --panel:#151b3d; --accent:#7c5cff; --gold:#ffd166;
+    --good:#3ddc97; --bad:#ff5d73; --text:#e8ecff;
+  }
+  *{box-sizing:border-box; margin:0; padding:0; font-family:'Segoe UI',system-ui,sans-serif;}
+  html,body{height:100%; overflow:hidden;}
+  body{background:var(--bg); color:var(--text); user-select:none; touch-action:none;}
+  #canvas-wrap{position:fixed; inset:0;}
+  canvas{display:block; transition:filter .18s ease;}
+
+  /* MAP SCREEN */
+  .map-screen{
+    position:fixed; inset:0;
+    z-index:60; display:none; overflow:hidden;
+  }
+  .map-screen.show{display:block;}
+
+  .map-header{
+    position:absolute; top:0; left:0; right:0; z-index:4;
+    text-align:center; padding:14px 20px 8px;
+    background:linear-gradient(180deg, rgba(10,16,38,.95), rgba(10,16,38,0));
+    pointer-events:none;
+  }
+  .map-header h1{
+    font-size:1.6rem; color:var(--gold); margin-bottom:4px;
+    text-shadow:0 4px 24px rgba(255,209,102,.5);
+    letter-spacing:2px;
+  }
+  .map-header .subtitle{
+    color:#aab3e0; font-size:.78rem; margin-bottom:8px;
+    letter-spacing:2px; text-transform:uppercase; font-weight:600;
+  }
+  .map-progress-summary{
+    display:flex; justify-content:center; gap:10px; flex-wrap:wrap;
+    font-size:.8rem; color:#cdd4f5;
+  }
+  .map-progress-summary .mp-pill{
+    background:#151b3dcc; border:1px solid #2a3366; border-radius:999px;
+    padding:5px 12px; display:flex; align-items:center; gap:5px;
+  }
+  .map-progress-summary .mp-pill b{color:var(--gold);}
+
+  .region-pin{
+    position:absolute; transform:translate(-50%,-50%); white-space:nowrap; cursor:pointer;
+    background:#151b3de6; color:#fff; border:2px solid var(--gold); border-radius:999px; padding:7px 12px; font-weight:800; font-size:.82rem;
+  }
+  .level-node{
+    position:absolute; transform:translate(-50%, -50%);
+    width:52px; height:52px; border-radius:50%;
+    background:linear-gradient(160deg, #232b55, #151b3d);
+    border:3px solid #3a4480;
+    display:flex; align-items:center; justify-content:center;
+    font-weight:900; font-size:1rem; color:#aab3e0;
+    cursor:pointer; transition:transform .2s, box-shadow .2s, border-color .2s;
+    user-select:none; z-index:3;
+  }
+  .level-node:hover{ transform:translate(-50%, -50%) scale(1.18); }
+  .level-node.locked{ background:#141a35; color:#4a5280; border-color:#2a3050; opacity:.55; cursor:not-allowed; }
+  .level-node.unlocked{
+    border-color:var(--gold); color:#fff;
+    background:linear-gradient(160deg, #3a2a80, #1a1040);
+    box-shadow:0 0 0 4px rgba(255,209,102,.2), 0 0 24px rgba(255,209,102,.7);
+    animation:nodePulse 2s ease-in-out infinite;
+  }
+  @keyframes nodePulse{
+    0%,100%{box-shadow:0 0 0 4px rgba(255,209,102,.2), 0 0 24px rgba(255,209,102,.7);}
+    50%{box-shadow:0 0 0 10px rgba(255,209,102,.06), 0 0 36px rgba(255,209,102,.95);}
+  }
+  .level-node.completed{
+    background:linear-gradient(160deg, #1c4030, #123024);
+    border-color:var(--good); color:#8fffc0;
+    box-shadow:0 0 14px rgba(61,220,151,.5);
+  }
+  .level-node.completed::after{
+    content:'✓'; position:absolute; top:-7px; right:-7px;
+    background:var(--good); color:#0b1026;
+    border-radius:50%; width:20px; height:20px;
+    display:flex; align-items:center; justify-content:center;
+    font-size:.75rem; font-weight:900; border:2px solid #0b1026;
+  }
+  .level-node.boss::before{
+    content:'👑'; position:absolute; top:-16px; left:50%;
+    transform:translateX(-50%); font-size:1rem;
+    filter:drop-shadow(0 2px 4px #000);
+  }
+  .zoom-controls{
+    position:absolute; bottom:24px; left:50%; transform:translateX(-50%); white-space:nowrap; z-index:5;
+    display:flex; gap:8px; align-items:center;
+  }
+  .zoom-btn{
+    background:rgba(11,16,38,.85); backdrop-filter:blur(6px);
+    border:1px solid rgba(255,209,102,.4); color:#fff;
+    padding:8px 14px; border-radius:999px;
+    font-weight:800; font-size:.82rem; cursor:pointer;
+    display:flex; align-items:center; gap:6px;
+    transition: transform .12s, border-color .2s, background .2s, opacity .25s;
+    opacity:0; pointer-events:none;
+  }
+  .zoom-btn.show{ opacity:1; pointer-events:auto; }
+  .zoom-btn:hover{ border-color:var(--gold); background:rgba(124,92,255,.3); transform:scale(1.05); }
+
+  .level-preview{
+    position:fixed; inset:0; background:rgba(6,10,26,.85);
+    z-index:70; display:none; align-items:center; justify-content:center;
+    padding:20px;
+  }
+  .level-preview.show{display:flex;}
+  .level-preview-box{
+    width:min(440px, 94vw); background:linear-gradient(180deg,#1a2350,#121838);
+    border:2px solid var(--gold); border-radius:24px; padding:24px;
+    box-shadow:0 30px 90px #000c;
+    animation:boxIn .35s cubic-bezier(.2,1.4,.4,1);
+  }
+  @keyframes boxIn{
+    from{transform:scale(.85) translateY(30px); opacity:0;}
+    to{transform:scale(1) translateY(0); opacity:1;}
+  }
+  .lp-phase{ color:#aab3e0; font-size:.78rem; letter-spacing:1px; text-transform:uppercase; margin-bottom:6px; }
+  .lp-title{ font-size:1.6rem; color:var(--gold); font-weight:900; margin-bottom:10px; }
+  .lp-desc{ color:#cdd4f5; font-size:.92rem; margin-bottom:14px; line-height:1.5; }
+  .lp-preview{ font-size:1.8rem; letter-spacing:6px; text-align:center; margin:14px 0; }
+  .lp-stats{
+    display:grid; grid-template-columns:1fr 1fr; gap:8px;
+    background:rgba(0,0,0,.25); border-radius:12px; padding:12px;
+    margin-bottom:14px; font-size:.82rem; color:#cdd4f5;
+  }
+  .lp-stats div{display:flex; justify-content:space-between;}
+  .lp-stats b{color:var(--text);}
+  .lp-actions{ display:flex; gap:10px; }
+  .lp-actions button{
+    flex:1; padding:12px; border-radius:12px; font-weight:900; font-size:.95rem;
+    cursor:pointer; border:2px solid; transition:transform .12s;
+  }
+  .lp-actions button:hover{transform:translateY(-2px);}
+  .lp-actions .lp-start{ background:linear-gradient(90deg, var(--accent), var(--gold)); border-color:var(--gold); color:#0b1026; }
+  .lp-actions .lp-back{ background:#232b55; border-color:#3a4480; color:var(--text); }
+
+  body.on-map .topbar,
+  body.on-map .wavebar,
+  body.on-map .buildbar,
+  body.on-map .prompt,
+  body.on-map .tower-panel,
+  body.on-map .tower-list{display:none !important;}
+
+  /* Rest of the game UI (topbar, prompts, tower panel, etc.) */
+  .topbar{
+    position:fixed; top:0; left:0; right:0; z-index:20;
+    display:flex; justify-content:space-between; align-items:center;
+    padding:10px 14px; background:#0b1026cc; backdrop-filter:blur(6px);
+    border-bottom:1px solid #2a3366;
+  }
+  .topbar .title{font-weight:800; letter-spacing:1px; font-size:1rem;}
+  .topbar .title span{color:var(--gold);}
+  .stats{display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:flex-end;}
+  .pill{
+    background:#151b3dcc; padding:6px 11px; border-radius:999px;
+    border:1px solid #2a3366; font-weight:700; font-size:.8rem;
+    display:flex; align-items:center; gap:5px;
+  }
+  .pill b{color:var(--gold);}
+  .wavebar{
+    position:fixed; top:52px; left:14px; right:14px; z-index:19;
+    height:8px; background:#232b55; border-radius:999px; overflow:hidden;
+    border:1px solid #3a4480;
+  }
+  .wavebar-fill{
+    height:100%; width:0%;
+    background:linear-gradient(90deg,#ff5d73,#ffd166);
+    transition:width .2s linear;
+  }
+  .buildbar{
+    position:fixed; bottom:14px; left:50%; transform:translateX(-50%);
+    z-index:20; display:flex; gap:8px; flex-wrap:wrap; justify-content:center;
+  }
+  .btn{
+    padding:10px 14px; border-radius:12px; background:#151b3ddd;
+    border:1px solid #3a4480; color:var(--text); font-weight:800;
+    font-size:.82rem; cursor:pointer; backdrop-filter:blur(4px);
+    transition:transform .1s, background .15s;
+    display:flex; align-items:center; gap:6px;
+  }
+  .btn:hover{background:#232b55;}
+  .btn:active{transform:scale(.94);}
+  .btn.rush{border-color:var(--gold); background:linear-gradient(90deg,#7c5cff,#ffd166); color:#0b1026;}
+  .btn.selected{ background:var(--accent); border-color:var(--gold); box-shadow:0 0 0 3px rgba(255,209,102,.3); }
+  .btn.towerlist{ border-color:var(--gold); color:var(--gold); background:linear-gradient(180deg,#1a2350,#121838); }
+  .prompt{
+    position:fixed; bottom:90px; left:50%; transform:translateX(-50%) translateY(20px);
+    width:min(420px,92vw); background:linear-gradient(180deg,#1a2350,#121838);
+    border:2px solid var(--gold); border-radius:20px; padding:16px;
+    box-shadow:0 20px 60px #000c, 0 0 40px rgba(124,92,255,.35);
+    z-index:30; opacity:0; pointer-events:none;
+    transition:opacity .25s, transform .25s cubic-bezier(.2,1.4,.4,1);
+  }
+  .prompt.show{opacity:1; transform:translateX(-50%) translateY(0); pointer-events:auto;}
+  .prompt-head{display:flex; justify-content:space-between; align-items:center;
+    font-size:.78rem; color:#aab3e0; margin-bottom:8px;}
+  .prompt-head b{color:var(--gold);}
+  .prompt-q{font-size:1.8rem; font-weight:900; text-align:center; margin:6px 0 12px;}
+  .prompt-opts{display:grid; grid-template-columns:1fr 1fr; gap:8px;}
+  .prompt-opts button{
+    padding:12px; border-radius:12px; background:#232b55; border:2px solid #3a4480;
+    font-size:1.15rem; font-weight:800; color:var(--text); cursor:pointer;
+    transition:transform .12s, border-color .2s;
+  }
+  .prompt-opts button:hover:not(:disabled){border-color:var(--accent); transform:translateY(-2px);}
+  .prompt-opts button.correct{background:#123a2e; border-color:var(--good);}
+  .prompt-opts button.wrong{background:#3a1220; border-color:var(--bad);}
+  .prompt-opts button:disabled{cursor:default; opacity:.8;}
+  .prompt-fb{margin-top:8px; text-align:center; font-weight:800; min-height:20px; font-size:.9rem;}
+  .prompt-fb.good{color:var(--good);}
+  .prompt-fb.bad{color:var(--bad);}
+  .toast{
+    position:fixed; left:50%; top:20%; transform:translate(-50%,-50%) scale(.6);
+    background:#151b3df2; border:2px solid var(--gold); padding:10px 18px;
+    border-radius:14px; font-weight:800; font-size:.95rem; z-index:40;
+    opacity:0; pointer-events:none;
+    transition:transform .3s cubic-bezier(.2,1.6,.4,1), opacity .25s;
+    text-align:center; box-shadow:0 16px 50px #000a;
+  }
+  .toast.show{opacity:1; transform:translate(-50%,-50%) scale(1);}
+  .screen{
+    position:fixed; inset:0; background:rgba(6,10,26,.94); z-index:55;
+    display:none; align-items:center; justify-content:center; flex-direction:column;
+    text-align:center; padding:24px;
+  }
+  .screen.show{display:flex;}
+  .screen h1{font-size:2.2rem; color:var(--gold); margin-bottom:10px;}
+  .screen .start-btn{
+    padding:14px 40px; font-size:1.05rem; font-weight:900; border:none;
+    border-radius:999px; background:linear-gradient(90deg,var(--accent),var(--gold));
+    color:#0b1026; cursor:pointer; margin-top:14px;
+    transition:transform .12s;
+  }
+  .screen .start-btn:hover{transform:scale(1.05);}
+  .tower-panel{
+    position:fixed; left:50%; bottom:74px; transform:translateX(-50%) translateY(20px);
+    width:min(380px, 94vw); background:linear-gradient(180deg,#1a2350,#121838);
+    border:2px solid var(--accent); border-radius:18px; padding:14px;
+    box-shadow:0 20px 50px #000c; z-index:35;
+    opacity:0; pointer-events:none;
+    transition:opacity .22s, transform .22s cubic-bezier(.2,1.4,.4,1);
+  }
+  .tower-panel.show{opacity:1; transform:translateX(-50%) translateY(0); pointer-events:auto;}
+  .tp-head{display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;}
+  .tp-title{font-weight:900; font-size:1.05rem; display:flex; align-items:center; gap:6px;}
+  .tp-lvl{ background:#232b55; padding:3px 9px; border-radius:999px; font-size:.72rem; font-weight:800; color:var(--gold); }
+  .tp-stats{ display:grid; grid-template-columns:1fr 1fr; gap:4px 10px; font-size:.82rem; color:#cdd4f5; margin-bottom:10px; }
+  .tp-stats b{color:var(--text);}
+  .tp-actions{display:flex; gap:8px;}
+  .tp-actions button{
+    flex:1; padding:9px 10px; border-radius:12px; border:2px solid #3a4480;
+    background:#232b55; color:var(--text); font-weight:800; font-size:.85rem;
+    cursor:pointer; transition:transform .1s, border-color .2s;
+  }
+  .tp-actions button:hover:not(:disabled){transform:translateY(-2px); border-color:var(--accent);}
+  .tp-actions .upgrade{ background:linear-gradient(90deg,#7c5cff,#5a3acf); border-color:var(--gold); color:#fff; }
+  .tp-actions .upgrade:disabled{opacity:.45; cursor:not-allowed;}
+  .tp-actions .sell{border-color:var(--bad); color:#ff9daa;}
+  .tp-actions .close{flex:.4;}
+  .tower-list{
+    position:fixed; left:50%; top:50%; transform:translate(-50%,-50%) scale(.9);
+    width:min(400px, 94vw); max-height:70vh; overflow-y:auto;
+    background:linear-gradient(180deg,#1a2350,#121838);
+    border:2px solid var(--gold); border-radius:18px; padding:14px;
+    box-shadow:0 20px 60px #000c; z-index:36;
+    opacity:0; pointer-events:none;
+    transition:opacity .22s, transform .22s cubic-bezier(.2,1.4,.4,1);
+  }
+  .tower-list.show{opacity:1; transform:translate(-50%,-50%) scale(1); pointer-events:auto;}
+  .tl-head{display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;}
+  .tl-head h3{font-size:1rem; color:var(--gold);}
+  .tl-head button{
+    padding:5px 12px; border-radius:10px; border:1px solid #3a4480;
+    background:#232b55; color:var(--text); cursor:pointer; font-weight:800;
+    font-size:.75rem;
+  }
+  .tl-row{
+    display:flex; align-items:center; justify-content:space-between; gap:10px;
+    padding:10px 12px; border-radius:12px; background:#232b55;
+    border:1px solid #3a4480; margin-bottom:6px; cursor:pointer;
+    transition:transform .1s, border-color .2s;
+  }
+  .tl-row:hover{transform:translateX(3px); border-color:var(--accent);}
+  .tl-row.selected{border-color:var(--gold); background:#2a3a6a;}
+  .tl-row .tl-name{font-weight:800; font-size:.9rem;}
+  .tl-row .tl-info{font-size:.72rem; color:#aab3e0;}
+  .tl-row .tl-lvl{color:var(--gold); font-weight:800; font-size:.85rem;}
+  .tl-empty{text-align:center; color:#aab3e0; font-size:.85rem; padding:16px;}
+  .dmg{
+    position:fixed; font-weight:900; font-size:1.1rem; z-index:45;
+    pointer-events:none; animation:dmgFloat .8s ease-out forwards;
+    text-shadow:0 2px 6px #000;
+  }
+  @keyframes dmgFloat{
+    0%{opacity:1; transform:translate(-50%,0) scale(.8);}
+    30%{transform:translate(-50%,-22px) scale(1.2);}
+    100%{opacity:0; transform:translate(-50%,-50px) scale(1);}
+  }
+  #slowmo-badge{position:fixed; top:68px; left:50%; transform:translateX(-50%); z-index:19; font-size:.75rem; font-weight:800; opacity:0; pointer-events:none;}
+  #slowmo-badge.on{opacity:1;}
+  #landing{z-index:80; background:rgba(8,14,38,.78);}
+  #landing h1{font-size:clamp(1.6rem,7vw,2.6rem);}
+  #yearGrid{display:grid; grid-template-columns:repeat(3,1fr); gap:12px; width:min(460px,100%); margin-top:18px;}
+  #yearGrid button{padding:16px 6px; border-radius:16px; border:2px solid #3a4480; background:#232b55; color:var(--text); font-size:1.15rem; font-weight:900; cursor:pointer;}
+  #yearGrid button small{display:block; font-size:.75rem; font-weight:600; color:#aab3e0;}
+  #yearGrid button:hover, #yearGrid button.selected{border-color:var(--gold); background:#3a2a80;}
+  #yearBtn{position:absolute; bottom:80px; left:50%; transform:translateX(-50%); z-index:5; white-space:nowrap;}
+  @media (max-width:640px){
+    .topbar .title{display:none;} .wavebar{top:92px;} #slowmo-badge{top:108px;}
+    .buildbar{width:100%;} .btn{padding:8px 10px;}
+    .prompt{bottom:140px;} .tower-panel{bottom:140px;}
+    .tower-list{width:94vw;}
+    .map-header h1{font-size:1.2rem;}
+    .map-header .subtitle{font-size:.7rem;}
+    .level-node{width:44px; height:44px; font-size:.85rem;}
+    .region-label{font-size:.7rem; padding:4px 9px;}
+  }
+</style>
+</head>
+<body>
+  <div id="canvas-wrap"></div>
+  <div id="damage-flash"></div>
+  <div id="slowmo-badge">⏸ SLOW-MO · Answer to resume</div>
+  <div id="vignette"></div>
+
+  <div class="topbar">
+    <div class="title">🏰 Math<span>Defenders</span> 3D</div>
+    <div class="stats">
+      <div class="pill">📜 Lv <b id="levelIndicator">1/25</b></div>
+      <div class="pill">🪙 <b id="gold">80</b></div>
+      <div class="pill">🌊 Wave <b id="wave">0/5</b></div>
+      <div class="pill" id="hpPill">❤️ <b id="hp">100</b></div>
+      <div class="pill">⭐ Streak <b id="streak">0</b></div>
+    </div>
+  </div>
+  <div class="wavebar"><div class="wavebar-fill" id="waveFill"></div></div>
+
+  <div class="buildbar">
+    <button class="btn" id="btnArcher" data-tower="archer">🏹 Archer 20🪙</button>
+    <button class="btn" id="btnMage" data-tower="mage">🔮 Mage 40🪙</button>
+    <button class="btn" id="btnCannon" data-tower="cannon">💥 Cannon 55🪙</button>
+    <button class="btn" id="btnFrost" data-tower="frost">❄️ Frost 35🪙</button>
+    <button class="btn rush" id="btnRush">⚡ Rush Prompt</button>
+    <button class="btn towerlist" id="btnTowerList">🔧 Towers</button>
+  </div>
+
+  <div class="prompt" id="prompt">
+    <div class="prompt-head">
+      <span>⚡ <b id="promptOp">Math Prompt</b></span>
+      <span>⏱ <b id="promptTime">8s</b></span>
+    </div>
+    <div class="prompt-q" id="promptQ"></div>
+    <div class="prompt-opts" id="promptOpts"></div>
+    <div class="prompt-fb" id="promptFb"></div>
+  </div>
+
+  <div class="tower-panel" id="towerPanel">
+    <div class="tp-head">
+      <div class="tp-title">
+        <span id="tpIcon">🏹</span>
+        <span id="tpName">Archer</span>
+        <span class="tp-lvl" id="tpLevel">Lv 1</span>
+      </div>
+    </div>
+    <div class="tp-stats" id="tpStats"></div>
+    <div class="tp-actions">
+      <button class="upgrade" id="tpUpgrade">⬆️ Upgrade</button>
+      <button class="sell" id="tpSell">💰 Sell</button>
+      <button class="close" id="tpClose">✕</button>
+    </div>
+  </div>
+
+  <div class="tower-list" id="towerList">
+    <div class="tl-head">
+      <h3>🔧 Your Towers</h3>
+      <button id="tlClose">✕ Close</button>
+    </div>
+    <div id="tlBody"></div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <!-- ============ MAP SCREEN ============ -->
+  <div class="map-screen" id="mapScreen">
+    <div class="map-header">
+      <h1>🗺️ Campaign World Map</h1>
+      <div class="subtitle">Tap a region to see its levels</div>
+      <div class="map-progress-summary">
+        <div class="mp-pill">🏁 <b id="mpCleared">0</b> / <b id="mpTotal">25</b></div>
+        <div class="mp-pill">👑 <b id="mpBoss">0</b> bosses</div>
+        <div class="mp-pill">⭐ <b id="mpStars">0</b> stars</div>
+      </div>
+    </div>
+
+    <div class="zoom-controls">
+      <button class="zoom-btn" id="zoomOutBtn">← Back to Master Map</button>
+    </div>
+
+    <div id="mapPins"></div>
+    <button class="btn" id="yearBtn"></button>
+  </div>
+
+  <div class="level-preview" id="levelPreview">
+    <div class="level-preview-box">
+      <div class="lp-phase" id="lpPhase">Phase 1 · Village Outskirts</div>
+      <div class="lp-title" id="lpTitle">Level 1</div>
+      <div class="lp-desc" id="lpDesc">Desc</div>
+      <div class="lp-preview" id="lpPreview"></div>
+      <div class="lp-stats" id="lpStats"></div>
+      <div class="lp-actions">
+        <button class="lp-back" id="lpBack">← Back</button>
+        <button class="lp-start" id="lpStart">⚔️ Start Battle</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="screen show" id="landing">
+    <h1>🏰 Math Defenders 3D</h1>
+    <p>Choose your school year to begin</p>
+    <div id="yearGrid"></div>
+  </div>
+
+  <div class="screen" id="overlay">
+    <h1 id="ovTitle">Victory!</h1>
+    <p id="ovSub" style="color:#aab3e0;margin-bottom:18px;"></p>
+    <button class="start-btn" id="ovBtn">Continue</button>
+  </div>
+
+<script src="three.min.js"></script>
+<script src="GLTFLoader.js"></script>
+<script src="SkeletonUtils.js"></script>
+<script src="models.js"></script>
+<script>
+/* ============================================================
+   ENEMY + TOWER DEFS
+   ============================================================ */
+const ENEMY = {
+  grunt:   { hp:12, speed:1.0, dmg:12, reward:3,  color:0xb8bcd0, size:0.35, label:'Grunt',       emoji:'🪖' },
+  shield:  { hp:30, speed:0.6, dmg:18, reward:6,  color:0x6a8ad0, size:0.42, label:'Shieldbearer', emoji:'🛡️' },
+  runner:  { hp:8,  speed:2.2, dmg:10, reward:4,  color:0xe8b050, size:0.3,  label:'Runner',       emoji:'🏃' },
+  brute:   { hp:60, speed:0.5, dmg:35, reward:10, color:0xd0753e, size:0.55, label:'Brute',        emoji:'🪓' },
+  healer:  { hp:10, speed:0.8, dmg:5,  reward:8,  color:0x88d8a0, size:0.32, label:'Healer',       emoji:'✨' },
+  bossGrunt:   { hp:140, speed:0.5, dmg:45, reward:25, color:0xd84050, size:0.7,  boss:true, shields:1, label:'Grunt Chief',    emoji:'👹' },
+  bossShield:  { hp:220, speed:0.45,dmg:55, reward:35, color:0x5070c0, size:0.85, boss:true, shields:2, label:'Shield Captain', emoji:'🛡️' },
+  bossBrute:   { hp:320, speed:0.4, dmg:65, reward:50, color:0xc05030, size:1.0,  boss:true, shields:2, label:'Brute Warlord',  emoji:'🪓' },
+  bossFrost:   { hp:280, speed:0.55,dmg:60, reward:55, color:0x80d0ff, size:0.95, boss:true, shields:3, label:'Frost Reaper',   emoji:'❄️' },
+  bossDragon:  { hp:450, speed:0.35,dmg:80, reward:90, color:0xb04050, size:1.2,  boss:true, shields:4, label:'🐉 Dragon Lord', emoji:'🐉' }
+};
+const TOWER = {
+  archer:{ name:'Archer', icon:'🏹', cost:20, dmg:6, rate:1.0, range:7, kind:'arrow',
+    levelStats:[{dmg:1.0,rate:1.0,range:1.0},{dmg:1.4,rate:1.15,range:1.15},{dmg:1.9,rate:1.3,range:1.3}],
+    upgradeCost:[30, 60] },
+  mage:{ name:'Mage', icon:'🔮', cost:40, dmg:18, rate:0.4, range:8, kind:'orb', splash:1.5,
+    levelStats:[{dmg:1.0,rate:1.0,range:1.0},{dmg:1.4,rate:1.15,range:1.15},{dmg:1.9,rate:1.3,range:1.3}],
+    upgradeCost:[55, 100] },
+  cannon:{ name:'Cannon', icon:'💥', cost:55, dmg:28, rate:0.25, range:7, kind:'ball', splash:2.2,
+    levelStats:[{dmg:1.0,rate:1.0,range:1.0},{dmg:1.4,rate:1.15,range:1.15},{dmg:1.9,rate:1.3,range:1.3}],
+    upgradeCost:[70, 130] },
+  frost:{ name:'Frost', icon:'❄️', cost:35, dmg:0, rate:0.6, range:6.5, kind:'frost', slow:0.5,
+    levelStats:[{dmg:1.0,rate:1.0,range:1.0,slowBonus:0.50},{dmg:1.0,rate:1.0,range:1.15,slowBonus:0.42},{dmg:1.0,rate:1.0,range:1.3,slowBonus:0.35}],
+    upgradeCost:[50, 90] }
+};
+
+/* ============================================================
+   PHASES
+   ============================================================ */
+const PHASES = [
+  {
+    name: 'Village Outskirts', icon: '🌱', theme: 'village',
+    enemyPool: ['grunt','grunt','grunt','runner'],
+    bossPool: ['bossGrunt'],
+    levels: [
+      {enemyCount:5,hpMul:1.0,speedMul:1.0,rewardMul:1.0,startingGold:80,hasBoss:false},
+      {enemyCount:6,hpMul:1.05,speedMul:1.0,rewardMul:1.0,startingGold:85,hasBoss:false},
+      {enemyCount:8,hpMul:1.1,speedMul:1.05,rewardMul:1.05,startingGold:90,hasBoss:false},
+      {enemyCount:9,hpMul:1.15,speedMul:1.05,rewardMul:1.05,startingGold:95,hasBoss:false},
+      {enemyCount:10,hpMul:1.2,speedMul:1.1,rewardMul:1.1,startingGold:100,hasBoss:true}
+    ]
+  },
+  {
+    name: 'Mountain Pass', icon: '🏔️', theme: 'mountain',
+    enemyPool: ['grunt','grunt','runner','shield'],
+    bossPool: ['bossShield','bossGrunt'],
+    levels: [
+      {enemyCount:8,hpMul:1.2,speedMul:1.05,rewardMul:1.15,startingGold:100,hasBoss:false},
+      {enemyCount:10,hpMul:1.3,speedMul:1.1,rewardMul:1.2,startingGold:105,hasBoss:false},
+      {enemyCount:11,hpMul:1.35,speedMul:1.1,rewardMul:1.2,startingGold:110,hasBoss:false},
+      {enemyCount:12,hpMul:1.4,speedMul:1.15,rewardMul:1.25,startingGold:115,hasBoss:false},
+      {enemyCount:12,hpMul:1.5,speedMul:1.2,rewardMul:1.3,startingGold:120,hasBoss:true}
+    ]
+  },
+  {
+    name: 'Stone Bridge', icon: '🌉', theme: 'bridge',
+    enemyPool: ['grunt','runner','shield','brute'],
+    bossPool: ['bossBrute','bossShield'],
+    levels: [
+      {enemyCount:10,hpMul:1.5,speedMul:1.15,rewardMul:1.35,startingGold:120,hasBoss:false},
+      {enemyCount:12,hpMul:1.6,speedMul:1.2,rewardMul:1.4,startingGold:125,hasBoss:false},
+      {enemyCount:13,hpMul:1.7,speedMul:1.2,rewardMul:1.45,startingGold:130,hasBoss:false},
+      {enemyCount:14,hpMul:1.8,speedMul:1.25,rewardMul:1.5,startingGold:135,hasBoss:false},
+      {enemyCount:14,hpMul:1.95,speedMul:1.3,rewardMul:1.55,startingGold:140,hasBoss:true}
+    ]
+  },
+  {
+    name: 'Frozen Ridge', icon: '❄️', theme: 'ice',
+    enemyPool: ['runner','shield','brute','healer'],
+    bossPool: ['bossFrost','bossBrute'],
+    levels: [
+      {enemyCount:12,hpMul:2.0,speedMul:1.25,rewardMul:1.6,startingGold:140,hasBoss:false},
+      {enemyCount:13,hpMul:2.15,speedMul:1.3,rewardMul:1.65,startingGold:145,hasBoss:false},
+      {enemyCount:14,hpMul:2.3,speedMul:1.35,rewardMul:1.7,startingGold:150,hasBoss:false},
+      {enemyCount:15,hpMul:2.45,speedMul:1.35,rewardMul:1.75,startingGold:155,hasBoss:false},
+      {enemyCount:15,hpMul:2.65,speedMul:1.4,rewardMul:1.8,startingGold:160,hasBoss:true}
+    ]
+  },
+  {
+    name: 'Dragon Peak', icon: '🐉', theme: 'dragon',
+    enemyPool: ['grunt','shield','brute','healer','runner'],
+    bossPool: ['bossDragon','bossBrute','bossFrost'],
+    levels: [
+      {enemyCount:14,hpMul:2.7,speedMul:1.4,rewardMul:1.85,startingGold:160,hasBoss:false},
+      {enemyCount:15,hpMul:2.9,speedMul:1.45,rewardMul:1.9,startingGold:165,hasBoss:false},
+      {enemyCount:16,hpMul:3.1,speedMul:1.5,rewardMul:1.95,startingGold:170,hasBoss:false},
+      {enemyCount:17,hpMul:3.3,speedMul:1.55,rewardMul:2.05,startingGold:175,hasBoss:false},
+      {enemyCount:18,hpMul:3.6,speedMul:1.6,rewardMul:2.2,startingGold:180,hasBoss:true}
+    ]
+  }
+];
+
+const ALL_LEVELS = [];
+PHASES.forEach((phase, phaseIndex) => {
+  phase.levels.forEach((lvl, lvlIndex) => {
+    ALL_LEVELS.push({
+      ...lvl,
+      phaseIndex,
+      phaseName: phase.name,
+      phaseIcon: phase.icon,
+      enemyPool: phase.enemyPool,
+      bossPool: phase.bossPool,
+      levelNumber: phaseIndex * 5 + lvlIndex + 1
+    });
+  });
+});
+const TOTAL_LEVELS = ALL_LEVELS.length;
+
+/* ============================================================
+   PROGRESS
+   ============================================================ */
+const STORAGE_KEY = 'mathDefenders3D_progress_v3';
+let progress = { completed: [], unlocked: [0] };
+function loadProgress(){
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if(saved){
+      const parsed = JSON.parse(saved);
+      if(Array.isArray(parsed.completed) && Array.isArray(parsed.unlocked)){
+        progress = parsed;
+        if(!progress.unlocked.includes(0)) progress.unlocked.push(0);
+        return;
+      }
+    }
+  } catch(e){}
+  progress = { completed: [], unlocked: [0] };
+}
+function saveProgress(){ try { localStorage.setItem(STORAGE_KEY, JSON.stringify(progress)); } catch(e){} }
+function isLevelCompleted(idx){ return progress.completed.includes(idx); }
+function isLevelUnlocked(idx){ return progress.unlocked.includes(idx); }
+function markLevelCompleted(idx){
+  if(!progress.completed.includes(idx)) progress.completed.push(idx);
+  const next = idx + 1;
+  if(next < TOTAL_LEVELS && !progress.unlocked.includes(next)) progress.unlocked.push(next);
+  saveProgress();
+}
+function getTotalStars(){ return progress.completed.length * 3; }
+
+let selectedLevelIdx = null;
+
+/* ============================================================
+   CAMPAIGN MAP (3D). Level buttons are HTML, pinned over the 3D stops each frame.
+   ============================================================ */
+const ISLANDS = [[-21,-5],[-10.5,5.5],[0,-5],[10.5,5.5],[21,-5]];
+const STOPS = [[-3.2,1.5],[-1.7,-1.8],[0,1.6],[1.8,-1.6],[3.3,1.2]];
+const stopPos = i => { const [x,z] = ISLANDS[Math.floor(i/5)], [a,b] = STOPS[i%5]; return new THREE.Vector3(x+a, 0.35, z+b); };
+let mapScene, mapCamera, mapFocus = -1, pins = [], mapMixers = [];
+const mapLook = new THREE.Vector3();
+
+function buildMapScene(){
+  mapScene = new THREE.Scene(); mapScene.background = new THREE.Color(0x4aa3d8); mapMixers = [];
+  mapScene.add(new THREE.HemisphereLight(0xffffff, 0x556644, 0.55));
+  const sun = new THREE.DirectionalLight(0xfff0d0, 0.6); sun.position.set(-12,30,14); sun.castShadow = true;
+  Object.assign(sun.shadow.camera, {left:-32, right:32, top:32, bottom:-32});
+  sun.shadow.mapSize.set(2048,2048); sun.shadow.bias = -0.001; mapScene.add(sun);
+  PHASES.forEach((phase, p) => {
+    const c = LOOK[phase.theme], [x,z] = ISLANDS[p];
+    part(mapScene,'cyl',c.grass,[x,-0.35,z],[5.8,0.7,5.8]);
+    part(mapScene,'taper',0x8a6040,[x,-1.6,z],[5.6,-1.8,5.6]);
+    // scenery sits on an outer ring, clear of the level stops
+    for(let j=0;j<16;j++){
+      const a = j/16*Math.PI*2 + p, r = 4.6 + (j%3)*0.3, px = x+Math.cos(a)*r, pz = z+Math.sin(a)*r;
+      const rock = j%5 === 0;
+      if(!prop(mapScene, rock ? 'rock_single_A' : j%2 ? 'tree_single_A' : 'tree_single_B', px, 0, pz, rock ? 0.8 : 1.2, j, c.tint))
+        part(mapScene, rock ? 'rock' : 'cone', rock ? c.rock : c.leaf, [px,0.5,pz], [0.5,1,0.5]);
+    }
+    if(p === 1 || p > 2) prop(mapScene,'mountain_A', x+0.3, 0, z-3.8, 4, p, c.tint);
+    if(p === 0) prop(mapScene,'building_castle_blue', x-0.3, 0, z-3.7, 2.6, 0);
+    if(p === 2) part(mapScene,'box',0x3f8fd0,[x,0.02,z],[1.2,0.05,11]);
+  });
+  // road of stepping stones; planks where it crosses water
+  for(let i=0;i<TOTAL_LEVELS-1;i++){
+    const a = stopPos(i), b = stopPos(i+1), bridge = i%5 === 4, n = bridge ? 12 : 4;
+    for(let j=1;j<n;j++){
+      const q = a.clone().lerp(b, j/n);
+      const s = part(mapScene, bridge ? 'box' : 'cyl', bridge ? 0x9a6a3a : 0xd9b77a, [q.x, 0.05, q.z], bridge ? [0.4,0.15,1.3] : [0.22,0.08,0.22]);
+      s.rotation.y = Math.atan2(-(b.z-a.z), b.x-a.x);
+    }
+  }
+  ALL_LEVELS.forEach((lvl, i) => {
+    const q = stopPos(i);
+    part(mapScene,'cyl', isLevelCompleted(i) ? 0x3ddc97 : isLevelUnlocked(i) ? 0xffd166 : 0x777a88, [q.x,0.15,q.z], [0.6,0.3,0.6]);
+    if(lvl.hasBoss && RIGS.Skeleton_Warrior){
+      const r = makeRig('Skeleton_Warrior', TINT[lvl.bossPool[0]]);
+      r.obj.position.set(q.x+1, 0, q.z-0.6); r.obj.scale.setScalar(0.8);
+      r.action('Idle').play(); mapScene.add(r.obj); mapMixers.push(r.mixer);
+    }
+  });
+}
+
+function mapGoal(){
+  const tall = mapCamera.aspect < 1;
+  const [x,z] = mapFocus < 0 ? [0,0] : ISLANDS[mapFocus];
+  const d = Math.max(1, (mapFocus < 0 ? (tall ? 0.56 : 1.75) : (tall ? 0.8 : 1.5))/mapCamera.aspect);
+  const off = mapFocus < 0 ? (tall ? [-30,55,0] : [0,42,34]) : (tall ? [-9,20,0] : [0,15,13]);
+  return { look:new THREE.Vector3(x,0,z), pos:new THREE.Vector3(x+off[0]*d, off[1]*d, z+off[2]*d) };
+}
+function renderMap(dt){
+  const {look, pos} = mapGoal(), k = Math.min(1, dt*5);
+  mapCamera.position.lerp(pos, k); mapLook.lerp(look, k); mapCamera.lookAt(mapLook);
+  mapMixers.forEach(m => m.update(dt));
+  for(const pin of pins){
+    const v = pin.pos.clone().project(mapCamera);
+    pin.el.style.left = (v.x+1)/2*innerWidth + 'px';
+    pin.el.style.top = (1-v.y)/2*innerHeight + 'px';
+  }
+  renderer.render(mapScene, mapCamera);
+}
+function focusRegion(p){
+  mapFocus = p;
+  pins.forEach(pin => pin.el.style.display = (pin.level ? pin.region === p : p < 0) ? '' : 'none');
+  document.getElementById('zoomOutBtn').classList.toggle('show', p >= 0);
+}
+function buildMapUI(){
+  if(!mapCamera) mapCamera = new THREE.PerspectiveCamera(40, innerWidth/innerHeight, 0.1, 400);
+  buildMapScene();
+  const layer = document.getElementById('mapPins'); layer.innerHTML = ''; pins = [];
+  const add = (el, pos, region, level) => { layer.appendChild(el); pins.push({el, pos, region, level}); };
+  PHASES.forEach((phase, p) => {
+    const done = [0,1,2,3,4].filter(i => isLevelCompleted(p*5+i)).length;
+    const el = document.createElement('button'); el.className = 'region-pin';
+    el.textContent = `${phase.icon} ${phase.name} ${done}/5`;
+    el.onclick = () => focusRegion(p);
+    add(el, new THREE.Vector3(ISLANDS[p][0], 1.5, ISLANDS[p][1]), p, false);
+  });
+  ALL_LEVELS.forEach((lvl, idx) => {
+    const node = document.createElement('button');
+    node.className = 'level-node ' + (isLevelCompleted(idx) ? 'completed' : isLevelUnlocked(idx) ? 'unlocked' : 'locked') + (lvl.hasBoss ? ' boss' : '');
+    node.textContent = lvl.levelNumber;
+    node.onclick = () => isLevelUnlocked(idx) ? showLevelPreview(idx) : toast(`🔒 Complete Level ${idx} first!`);
+    add(node, stopPos(idx).setY(0.9), lvl.phaseIndex, true);
+  });
+  focusRegion(mapFocus);
+  mpCleared.textContent = progress.completed.length;
+  mpTotal.textContent = TOTAL_LEVELS;
+  mpBoss.textContent = progress.completed.filter(i => ALL_LEVELS[i].hasBoss).length;
+  mpStars.textContent = getTotalStars();
+}
+
+function showMapScreen(){
+  state.phase = 'map';
+  clearTimeout(promptTimeout);
+  document.body.classList.add('on-map');
+  buildMapUI();
+  mapFocus = -1;
+  focusRegion(-1);
+  document.getElementById('mapScreen').classList.add('show');
+  document.getElementById('levelPreview').classList.remove('show');
+  if(state.prompt) closePrompt();
+  promptEl.classList.remove('show');
+  tpEl.classList.remove('show');
+  tlEl.classList.remove('show');
+  exitSlowMo();
+}
+function hideMapScreen(){
+  document.getElementById('mapScreen').classList.remove('show');
+  document.body.classList.remove('on-map');
+}
+function showLevelPreview(idx){
+  selectedLevelIdx = idx;
+  const lvl = ALL_LEVELS[idx];
+  const phase = PHASES[lvl.phaseIndex];
+  lpPhase.textContent = `Phase ${lvl.phaseIndex + 1} · ${phase.icon} ${phase.name}`;
+  lpTitle.textContent = `Level ${lvl.levelNumber}`;
+  const uniqueEmojis = [...new Set(lvl.enemyPool)].map(t => ENEMY[t].emoji);
+  lpPreview.textContent = uniqueEmojis.join(' ') + (lvl.hasBoss ? ' 👑' : '');
+  let desc = `${lvl.enemyCount} enemies across ${lvl.phaseName}.`;
+  if(lvl.hasBoss) desc += ' Final wave includes a Boss!';
+  lpDesc.textContent = desc;
+  lpStats.innerHTML = `
+    <div><span>HP ×</span><b>${lvl.hpMul.toFixed(2)}</b></div>
+    <div><span>Speed ×</span><b>${lvl.speedMul.toFixed(2)}</b></div>
+    <div><span>Reward ×</span><b>${lvl.rewardMul.toFixed(2)}</b></div>
+    <div><span>Start 🪙</span><b>${lvl.startingGold}</b></div>
+    <div><span>Waves</span><b>5</b></div>
+    <div><span>Boss</span><b>${lvl.hasBoss ? '👑 Yes' : 'No'}</b></div>
+  `;
+  document.getElementById('levelPreview').classList.add('show');
+}
+
+/* ============================================================
+   UI ELEMENT REFS
+   ============================================================ */
+const goldEl = document.getElementById('gold');
+const waveEl = document.getElementById('wave');
+const hpEl = document.getElementById('hp');
+const hpPill = document.getElementById('hpPill');
+const streakEl = document.getElementById('streak');
+const waveFill = document.getElementById('waveFill');
+const promptEl = document.getElementById('prompt');
+const promptQ = document.getElementById('promptQ');
+const promptOpts = document.getElementById('promptOpts');
+const promptFb = document.getElementById('promptFb');
+const promptTime = document.getElementById('promptTime');
+const promptOpEl = document.getElementById('promptOp');
+const toastEl = document.getElementById('toast');
+const dmgFlashEl = document.getElementById('damage-flash');
+const slowmoBadge = document.getElementById('slowmo-badge');
+const levelIndicator = document.getElementById('levelIndicator');
+const tpEl = document.getElementById('towerPanel');
+const tpIcon = document.getElementById('tpIcon');
+const tpName = document.getElementById('tpName');
+const tpLevel = document.getElementById('tpLevel');
+const tpStats = document.getElementById('tpStats');
+const tpUpgrade = document.getElementById('tpUpgrade');
+const tpSell = document.getElementById('tpSell');
+const tpClose = document.getElementById('tpClose');
+const tlEl = document.getElementById('towerList');
+const tlBody = document.getElementById('tlBody');
+const tlClose = document.getElementById('tlClose');
+const mpCleared = document.getElementById('mpCleared');
+const mpTotal = document.getElementById('mpTotal');
+const mpBoss = document.getElementById('mpBoss');
+const mpStars = document.getElementById('mpStars');
+const lpPhase = document.getElementById('lpPhase');
+const lpTitle = document.getElementById('lpTitle');
+const lpDesc = document.getElementById('lpDesc');
+const lpPreview = document.getElementById('lpPreview');
+const lpStats = document.getElementById('lpStats');
+const lpBack = document.getElementById('lpBack');
+const lpStart = document.getElementById('lpStart');
+const overlay = document.getElementById('overlay');
+const ovTitle = document.getElementById('ovTitle');
+const ovSub = document.getElementById('ovSub');
+const ovBtn = document.getElementById('ovBtn');
+
+lpBack.onclick = () => document.getElementById('levelPreview').classList.remove('show');
+lpStart.onclick = () => {
+  document.getElementById('levelPreview').classList.remove('show');
+  hideMapScreen();
+  loadLevel(selectedLevelIdx);
+};
+document.getElementById('zoomOutBtn').onclick = () => focusRegion(-1);
+
+/* ============================================================
+   STATE
+   ============================================================ */
+let state = {
+  gold:80, castleHP:100, waveIndex:0, stage:1,
+  currentLevelIndex: 0,
+  currentLevel: null,
+  totalWaves: 5,
+  phase:'map',
+  prepTimer:8,
+  waveQueue:[], spawnCooldown:0,
+  enemies:[], towers:[],
+  streak:0, rushTimer:0,
+  prompt:null, running:true,
+  selectedTowerType:null, selectedTower:null, hoveredSlot:null,
+  shakeTime:0,
+  timeScale: 1.0, targetTimeScale: 1.0
+};
+
+/* ============================================================
+   UTILITY
+   ============================================================ */
+function toast(msg){
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastEl._t);
+  toastEl._t = setTimeout(() => toastEl.classList.remove('show'), 1500);
+}
+function updateHUD(){
+  goldEl.textContent = Math.floor(state.gold);
+  const waveNum = Math.min(state.waveIndex+1, state.totalWaves);
+  waveEl.textContent = `${waveNum}/${state.totalWaves}`;
+  hpEl.textContent = Math.max(0, Math.floor(state.castleHP));
+  streakEl.textContent = state.streak;
+  if(state.currentLevel) levelIndicator.textContent = `${state.currentLevel.levelNumber}/${TOTAL_LEVELS}`;
+  else levelIndicator.textContent = `0/${TOTAL_LEVELS}`;
+}
+function enterSlowMo(){ state.targetTimeScale = 0.25; document.body.classList.add('slowmo'); slowmoBadge.classList.add('on'); }
+function exitSlowMo(){ state.targetTimeScale = 1.0; document.body.classList.remove('slowmo'); slowmoBadge.classList.remove('on'); }
+
+/* ============================================================
+   LOAD LEVEL
+   ============================================================ */
+function loadLevel(levelIndex){
+  state.currentLevelIndex = levelIndex;
+  state.currentLevel = ALL_LEVELS[levelIndex];
+  state.gold = state.currentLevel.startingGold;
+  state.castleHP = 100;
+  state.waveIndex = 0;
+  state.totalWaves = 5;
+  state.streak = 0;
+  state.rushTimer = 0;
+  clearBattle();
+  buildField(PHASES[state.currentLevel.phaseIndex].theme);
+  state.timeScale = 1;
+  state.phase = 'prep';
+  state.prepTimer = 6;
+  updateHUD();
+  hideMapScreen();
+  const lvl = state.currentLevel;
+  toast(`⚔️ Level ${lvl.levelNumber} · ${lvl.phaseIcon} ${lvl.phaseName}`);
+  schedulePrompt(8);
+}
+
+/* ============================================================
+   MATH PROMPTS
+   ============================================================ */
+function rand(a,b){ return Math.floor(Math.random()*(b-a+1))+a; }
+const YEAR_KEY = 'mathDefenders3D_year';
+let year = 0;
+try { year = Number(localStorage.getItem(YEAR_KEY)) || 0; } catch(e){}
+const OPS = { 1:['add','sub'], 2:['add','sub','mul'], 3:['add','sub','mul','div'], 4:['add','sub','mul','div'],
+  5:['add','sub','mul','div','mix'], 6:['mul','div','mix','percent'] };
+const SECONDS = { 1:15, 2:15, 3:12, 4:12, 5:15, 6:15 };
+// region 0..4 widens the number range within a year
+function makeQuestion(op, y = year || 1, region = state.currentLevel?.phaseIndex || 0){
+  const step = region/4;                       // 0 at the first region, 1 at the last
+  const top = (lo, hi) => Math.round(lo + (hi-lo)*step);
+  const sum = [10, top(10,20), top(30,100), top(200,1000), top(1000,5000), top(5000,20000)][y-1];
+  const table = [0, 0, top(3,5), top(6,9), top(9,12), top(12,15), top(12,20)][y];
+  let a,b,c,ans,text;
+  if(op === 'add'){ ans=rand(Math.ceil(sum/3),sum); a=rand(1,ans-1); b=ans-a; text=`${a} + ${b}`; }
+  if(op === 'sub'){ a=rand(Math.ceil(sum/3),sum); b=rand(1,a); ans=a-b; text=`${a} − ${b}`; }
+  if(op === 'mul'){
+    a = y === 2 ? [2,5,10][rand(0,2)] : y >= 4 ? rand(11, top(20,60)) : rand(2,table);
+    b = y === 2 ? rand(1,table+2) : rand(2, Math.min(table,12)); ans=a*b; text=`${a} × ${b}`;
+  }
+  if(op === 'div'){ b=rand(2,Math.min(table,12)); ans=rand(2, y >= 4 ? top(12,40) : table); a=b*ans; text=`${a} ÷ ${b}`; }
+  if(op === 'mix'){ a=rand(2,top(20,60)); b=rand(2,9); c=rand(2,9); ans=a+b*c; text=`${a} + ${b} × ${c}`; }
+  if(op === 'percent'){ a=[10,25,50,20,75][rand(0,top(2,4))]; b=rand(1,top(10,30))*20; ans=a*b/100; text=`${a}% of ${b}`; }
+  text += ' = ?';
+  const opts = new Set([ans]);
+  while(opts.size < 4){
+    const off = rand(-Math.max(3,Math.floor(ans*0.3)), Math.max(3,Math.floor(ans*0.3)));
+    if(off===0) continue;
+    if(ans+off >= 0) opts.add(ans+off);
+  }
+  return { text, ans, opts:[...opts].sort(()=>Math.random()-.5), op };
+}
+function pickOp(){ const ops = OPS[year || 1]; return ops[rand(0,ops.length-1)]; }
+let promptTimeout;
+function schedulePrompt(delay){
+  clearTimeout(promptTimeout);
+  promptTimeout = setTimeout(() => {
+    if(state.phase === 'map' || state.phase === 'over' || state.phase === 'complete' || state.prompt) return;
+    openPrompt(pickOp());
+  }, delay*1000);
+}
+function openPrompt(op){
+  if(state.phase === 'map') return;
+  enterSlowMo();
+  const q = makeQuestion(op);
+  state.prompt = { q, resolveAt: performance.now() + SECONDS[year || 1]*1000 };
+  promptOpEl.textContent = {add:'➕ Addition', sub:'➖ Subtraction', mul:'✖️ Multiplication', div:'➗ Division', mix:'🔀 Mixed', percent:'％ Percentage'}[op];
+  promptQ.textContent = q.text;
+  promptFb.textContent = ''; promptFb.className = 'prompt-fb';
+  promptOpts.innerHTML = '';
+  q.opts.forEach(o => {
+    const b = document.createElement('button');
+    b.textContent = o;
+    b.onclick = (e) => answerPrompt(o, b, e);
+    promptOpts.appendChild(b);
+  });
+  promptEl.classList.add('show');
+}
+function answerPrompt(choice, btn, e){
+  const p = state.prompt;
+  if(!p || p.answered) return;
+  p.answered = true;
+  lastAnswer = performance.now();
+  [...promptOpts.children].forEach(x => x.disabled = true);
+  const correct = choice === p.q.ans;
+  if(correct){
+    btn.classList.add('correct');
+    const bonus = 8 + Math.min(state.streak, 5)*2;
+    state.gold += bonus; state.streak++;
+    state.enemies.forEach(e => { if(e.shields) e.shields--; });
+    promptFb.textContent = `✅ Correct! +${bonus}🪙`;
+    promptFb.className = 'prompt-fb good';
+  } else {
+    btn?.classList.add('wrong');
+    state.streak = 0;
+    promptFb.textContent = `${btn ? '❌ Wrong!' : '⏰ Time up!'} Answer: ${p.q.ans}`;
+    promptFb.className = 'prompt-fb bad';
+  }
+  updateHUD();
+  setTimeout(() => { if(state.prompt === p){ closePrompt(); schedulePrompt(10); } }, 1200);
+}
+function closePrompt(){
+  promptEl.classList.remove('show');
+  state.prompt = null;
+  exitSlowMo();
+}
+
+/* ============================================================
+   BATTLE ENGINE
+   ============================================================ */
+const PATH = [[-14,-6],[-6,-6],[-6,4],[2,4],[2,-4],[9,-4],[9,3],[13,3]];
+const SLOTS = [[-10,-3],[-9,-8.5],[-3,-3],[-3,1],[-9,2],[-1,7],[5,1],[-1,-6],[5,-7],[11.5,-1],[6,5.5],[12,6]];
+const SEGS = PATH.slice(1).map((p,i)=>({ a:PATH[i], b:p, len:Math.hypot(p[0]-PATH[i][0], p[1]-PATH[i][1]) }));
+const PATH_LEN = SEGS.reduce((s,g)=>s+g.len, 0);
+
+let scene, camera, renderer, slotMeshes = [], fx = [], lastAnswer = 0;
+const geo = {}, mats = {};
+const LOOK = {
+  village: { grass:0x7cbf4f, path:0xd9b77a, leaf:0x3f8f46, rock:0x9a9c94, sky:0x9fd3ff, tree:'round' },
+  mountain:{ tint:0xd8e0d0, grass:0x8a9a6a, path:0xbfa888, leaf:0x2f6b48, rock:0x8b8f9c, sky:0xb9c8e0, tree:'pine' },
+  bridge:  { grass:0x6aa878, path:0xcbb89a, leaf:0x357a55, rock:0x8d8a84, sky:0xf3d3ac, tree:'round' },
+  ice:     { tint:0xb8e0ff, grass:0xdcecf7, path:0x9fb9d6, leaf:0x5f93a8, rock:0xb8d8f0, sky:0x8fb4dd, tree:'pine' },
+  dragon:  { tint:0x9a6a70, grass:0x4b3540, path:0x8a5a48, leaf:0x2a1a22, rock:0x6a4a52, sky:0x5a2030, tree:'pine' }
+};
+let decor, clock = 0;
+const UNIT = {
+  box:() => new THREE.BoxGeometry(1,1,1), ball:() => new THREE.IcosahedronGeometry(1,1),
+  cyl:() => new THREE.CylinderGeometry(1,1,1,8), taper:() => new THREE.CylinderGeometry(0.75,1,1,8),
+  cone:() => new THREE.ConeGeometry(1,1,7), gem:() => new THREE.OctahedronGeometry(1), rock:() => new THREE.DodecahedronGeometry(1)
+};
+function mat(color){ return mats[color] || (mats[color] = new THREE.MeshPhongMaterial({color, flatShading:true, shininess:6})); }
+// part(parent, shape, colour, [position], [scale])
+function part(parent, shape, color, p, sc){
+  const m = new THREE.Mesh(geo[shape] || (geo[shape] = UNIT[shape]()), mat(color));
+  m.position.set(...p); m.scale.set(...sc); m.castShadow = m.receiveShadow = true;
+  parent.add(m); return m;
+}
+function group(x=0, z=0){ const g = new THREE.Group(); g.position.set(x,0,z); scene.add(g); return g; }
+function nearPath(x,z,r){
+  return SEGS.some(({a,b}) => {
+    const dx = b[0]-a[0], dz = b[1]-a[1];
+    const k = Math.max(0, Math.min(1, ((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz)));
+    return Math.hypot(x-a[0]-dx*k, z-a[1]-dz*k) < r;
+  });
+}
+
+function buildField(theme){
+  if(decor) scene.remove(decor);
+  const c = LOOK[theme]; decor = group(); slotMeshes = [];
+  scene.background = new THREE.Color(c.sky);
+  part(decor,'box',c.grass,[0,-0.4,0],[32,0.8,22]);
+  part(decor,'box',0x8a6040,[0,-1.8,0],[31.6,2,21.6]);
+  SEGS.forEach(({a,b}) => part(decor,'box',c.path,[(a[0]+b[0])/2,0.03,(a[1]+b[1])/2],
+    [Math.abs(b[0]-a[0])+1.8, 0.06, Math.abs(b[1]-a[1])+1.8]));
+  SLOTS.forEach(([x,z]) => {
+    part(decor,'cyl',0x8d8f9e,[x,0.12,z],[1,0.24,1]);
+    part(decor,'cyl',0xc9c4b4,[x,0.27,z],[0.75,0.1,0.75]);
+  });
+  // seeded, so each region's scenery stays put between visits
+  let seed = theme.length*97;
+  const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647;
+  for(let i = 0, placed = 0; i < 600 && placed < 55; i++){
+    const x = rnd()*30-15, z = rnd()*20-10, k = 0.7+rnd()*0.7;
+    if(nearPath(x,z,2) || SLOTS.some(p => Math.hypot(x-p[0], z-p[1]) < 2.7) || (x > 11 && Math.abs(z-3) < 3.5)) continue;
+    placed++;
+    if(RIGS.tree_single_A){
+      const rock = placed % 5 === 0, name = rock ? (placed % 2 ? 'rock_single_A' : 'rock_single_C') : (placed % 3 ? 'tree_single_A' : 'tree_single_B');
+      prop(decor, name, x, 0, z, (rock ? 1 : 1.3)*k, rnd()*6, c.tint);
+      continue;
+    }
+    if(placed % 4 === 0){ part(decor,'rock',c.rock,[x,0.2*k,z],[0.6*k,0.45*k,0.5*k]).rotation.y = rnd()*6; continue; }
+    if(placed % 3 === 0){ part(decor,'cone',c.leaf,[x,0.18,z],[0.2,0.4,0.2]); continue; }
+    part(decor,'cyl',0x6e4a2e,[x,0.35*k,z],[0.14*k,0.7*k,0.14*k]);
+    if(c.tree === 'pine') [0,1,2].forEach(j => part(decor,'cone',c.leaf,[x,(0.9+j*0.45)*k,z],[(0.75-j*0.17)*k,0.8*k,(0.75-j*0.17)*k]));
+    else {
+      part(decor,'ball',c.leaf,[x,1.15*k,z],[0.65*k,0.65*k,0.65*k]);
+      part(decor,'ball',c.leaf,[x+0.3*k,1.55*k,z],[0.42*k,0.42*k,0.42*k]);
+    }
+  }
+  // mountains along the far edge
+  for(let x=-12;x<=12;x+=6) prop(decor,'mountain_A',x,-0.4,-13.5,6.5,x,c.tint);
+  if(prop(decor,'building_castle_blue',14,0,3,4.2,-Math.PI/2)) return;
+  // castle: keep, gate, corner towers with battlements and flags
+  const stone = 0xd8d2c4, roof = 0xc94a4a, [cx,cz] = [13.6, 3];
+  part(decor,'box',stone,[cx,1.2,cz],[2.2,2.4,3.4]);
+  part(decor,'box',0x4a2f20,[cx-1.12,0.75,cz],[0.1,1.5,1.3]);
+  for(let j=-2;j<=2;j++) part(decor,'box',stone,[cx-0.95,2.6,cz+j*0.7],[0.3,0.4,0.35]);
+  [-2,2].forEach(dz => {
+    part(decor,'taper',stone,[cx-0.4,1.8,cz+dz],[0.95,3.6,0.95]);
+    part(decor,'cone',roof,[cx-0.4,4.4,cz+dz],[1.1,1.7,1.1]);
+    part(decor,'box',0x5a4030,[cx-0.4,5.6,cz+dz],[0.07,0.9,0.07]);
+    part(decor,'box',0xffd166,[cx-0.4,5.85,cz+dz+0.35],[0.05,0.4,0.7]);
+  });
+}
+
+/* ---------- animated characters (models.js). If they can't load, the block figures are used. ---------- */
+const RIGS = {};
+const LOOKS = { grunt:'Skeleton_Minion', shield:'Skeleton_Warrior', runner:'Skeleton_Rogue', brute:'Skeleton_Warrior',
+  healer:'Skeleton_Mage', bossGrunt:'Skeleton_Warrior', bossShield:'Skeleton_Warrior', bossBrute:'Skeleton_Warrior',
+  bossFrost:'Skeleton_Mage', bossDragon:'Skeleton_Warrior' };
+const TINT = { brute:0xffb080, healer:0xa0ffb0, bossGrunt:0xff8080, bossShield:0x90b0ff, bossBrute:0xffa060, bossFrost:0x90e0ff, bossDragon:0xff6070 };
+function loadRigs(){
+  if(typeof MODELS === 'undefined' || !THREE.GLTFLoader || !THREE.SkeletonUtils) return;
+  for(const [name, b64] of Object.entries(MODELS)){
+    const bytes = Uint8Array.from(atob(b64), ch => ch.charCodeAt(0));
+    new THREE.GLTFLoader().parse(bytes.buffer, '', gltf => {
+      RIGS[name] = gltf;
+      // the map is on screen while models load: redraw it once they are all in
+      if(Object.keys(RIGS).length === Object.keys(MODELS).length && state.phase === 'map') buildMapUI();
+    }, err => console.warn(name, err));
+  }
+}
+function makeRig(name, tint=0xffffff, hide){
+  const obj = THREE.SkeletonUtils.clone(RIGS[name].scene);
+  obj.traverse(o => {
+    if(hide && hide.test(o.name)) o.visible = false;
+    if(!o.isMesh) return;
+    if(o.material.map) o.material.map.encoding = THREE.LinearEncoding;
+    o.material = new THREE.MeshLambertMaterial({ map:o.material.map, color:tint, skinning:!!o.isSkinnedMesh });
+    o.castShadow = true; o.frustumCulled = false;
+  });
+  const mixer = new THREE.AnimationMixer(obj);
+  const action = clip => mixer.clipAction(THREE.AnimationClip.findByName(RIGS[name].animations, clip));
+  return { obj, mixer, action };
+}
+const propMats = {};
+// place a static model scaled to a given width; returns its height, or 0 if it isn't loaded
+function prop(parent, name, x, y, z, width, turn=0, tint=0xffffff){
+  if(!RIGS[name]) return 0;
+  const o = RIGS[name].scene.clone();
+  const box = new THREE.Box3().setFromObject(o), size = box.getSize(new THREE.Vector3());
+  const k = width/Math.max(size.x, size.z);
+  o.traverse(m => {
+    if(!m.isMesh) return;
+    const map = m.material.map; if(map) map.encoding = THREE.LinearEncoding;
+    m.material = propMats[name+tint] || (propMats[name+tint] = new THREE.MeshLambertMaterial({map, color:tint}));
+    m.castShadow = m.receiveShadow = true;
+  });
+  o.scale.setScalar(k); o.rotation.y = turn; o.position.set(x, y - box.min.y*k, z); parent.add(o);
+  return size.y*k;
+}
+function once(a){ a.reset().setLoop(THREE.LoopOnce); a.clampWhenFinished = true; return a.play(); }
+
+function towerModel(type, x, z){
+  const g = group(x,z), head = new THREE.Group(); g.add(head);
+  if(type === 'archer'){
+    [[-.45,-.45],[.45,-.45],[-.45,.45],[.45,.45]].forEach(([a,b]) => part(g,'box',0x7a5230,[a,0.95,b],[0.18,1.4,0.18]));
+    part(g,'box',0x9a6a3a,[0,1.7,0],[1.4,0.2,1.4]);
+    part(head,'cyl',0x3f7d4a,[0,2.15,0],[0.25,0.6,0.25]);
+    part(head,'ball',0xf1c7a0,[0,2.65,0],[0.23,0.23,0.23]);
+    part(head,'cone',0x2f5f38,[0,2.95,0],[0.28,0.4,0.28]);
+    part(head,'box',0x5a3820,[0,2.25,0.45],[0.08,0.9,0.08]);
+  } else if(type === 'mage'){
+    part(g,'taper',0x6a5a9a,[0,1.2,0],[0.7,1.9,0.7]);
+    part(g,'cyl',0xe0c070,[0,2.2,0],[0.68,0.16,0.68]);
+    part(g,'cone',0x4a2f8f,[0,2.7,0],[0.75,0.9,0.75]);
+    part(head,'gem',0xc7a6ff,[0,3.7,0],[0.3,0.45,0.3]).material = new THREE.MeshBasicMaterial({color:0xd5b8ff});
+  } else if(type === 'cannon'){
+    part(g,'taper',0x8b857a,[0,0.75,0],[0.9,0.9,0.9]);
+    for(let i=0;i<6;i++) part(g,'box',0x8b857a,[Math.cos(i)*0.68,1.35,Math.sin(i)*0.68],[0.3,0.3,0.3]);
+    part(head,'ball',0x3a3f4a,[0,1.55,0],[0.5,0.45,0.5]);
+    part(head,'cyl',0x23262e,[0,1.7,0.6],[0.24,1.2,0.24]).rotation.x = Math.PI/2;
+    part(head,'cyl',0xe0a040,[0,1.7,1.15],[0.3,0.14,0.3]).rotation.x = Math.PI/2;
+  } else {
+    part(g,'taper',0xbfd8ee,[0,0.65,0],[0.85,0.7,0.85]);
+    part(head,'gem',0x8fe3ff,[0,2.0,0],[0.5,1.2,0.5]);
+    [0,1,2].forEach(i => part(head,'gem',0xd8f6ff,[Math.cos(i*2.1)*0.75,1.3,Math.sin(i*2.1)*0.75],[0.18,0.45,0.18]));
+  }
+  const base = {archer:'building_tower_base_green', mage:'building_tower_base_blue', cannon:'building_tower_base_red', frost:'building_tower_base_blue'}[type];
+  let top = 0;
+  if(RIGS[base]){
+    g.children.filter(o => o !== head).forEach(o => g.remove(o));
+    top = prop(g, base, 0, 0, 0, 1.8);
+    // cannon and crystal sit on top of the stone base
+    if(type === 'cannon') head.position.y = top - 1.3;
+    if(type === 'frost') head.position.y = top - 0.7;
+    head.userData.y = head.position.y;
+  }
+  const rider = type === 'archer' ? ['Rogue_Hooded', /Knife|1H_Crossbow|Throwable/, 1.8, '2H_Ranged_Shoot']
+    : type === 'mage' ? ['Mage', /Spellbook|1H_Wand/, 2.3, 'Spellcast_Shoot'] : null;
+  if(rider && RIGS[rider[0]]){
+    const [name, hide, y, clip] = rider, r = makeRig(name, 0xffffff, hide);
+    head.clear(); r.obj.position.y = top || y; r.obj.scale.setScalar(0.8); head.add(r.obj);
+    if(type === 'mage' && !top) g.children.filter(o => o.geometry === geo.cone).forEach(o => g.remove(o));
+    const idle = r.action('Idle').play(), shoot = r.action(clip);
+    r.mixer.addEventListener('finished', () => { shoot.stop(); idle.play(); });
+    g.userData.mixer = r.mixer;
+    g.userData.shoot = () => { idle.stop(); once(shoot).timeScale = 2; };
+  }
+  g.userData.head = head;
+  return g;
+}
+
+function enemyModel(d, type){
+  if(RIGS[LOOKS[type]]){
+    const g = group(), r = makeRig(LOOKS[type], TINT[type]);
+    g.add(r.obj); g.scale.setScalar(d.size*1.9);
+    const walk = r.action(d.speed > 1.5 ? 'Running_C' : d.boss ? 'Walking_A' : 'Walking_D_Skeletons').play();
+    g.userData = { mixer:r.mixer, action:r.action, walk, rate:d.speed > 1.5 ? 1.2 : Math.max(0.7, d.speed*1.4) };
+    return g;
+  }
+  const g = group(), body = new THREE.Group(); g.add(body);
+  const c = d.color, skin = 0xf1c7a0, dark = 0x2a2a34;
+  // built facing +z, about 2 units tall, then scaled by enemy size
+  const limb = (x,y,len,color,w) => {
+    const j = new THREE.Group(); j.position.set(x,y,0); body.add(j);
+    part(j,'box',color,[0,-len/2,0],[w,len,w*1.15]); return j;
+  };
+  const legs = [-0.25,0.25].map(x => limb(x,0.65,0.65,dark,0.3));
+  const arms = [-0.65,0.65].map(x => limb(x,1.45,0.75,c,0.23));
+  part(body,'taper',c,[0,1.05,0],[0.55,0.95,0.45]);
+  part(body,'ball',skin,[0,1.85,0],[0.42,0.42,0.42]);
+  [-0.15,0.15].forEach(x => part(body,'box',dark,[x,1.9,0.4],[0.1,0.12,0.06]));
+  part(body,'cone',type === 'healer' ? 0xffffff : 0x70757f,[0,2.3,0],[0.46,0.5,0.46]);
+  if(/shield/i.test(type)) part(body,'cyl',0x3f62b0,[-0.45,1.05,0.55],[0.55,0.14,0.55]).rotation.x = Math.PI/2;
+  if(/brute/i.test(type)){ part(body,'box',0x6e4a2e,[0.8,1.3,0.2],[0.12,1.6,0.12]); part(body,'box',0xb8bcc8,[0.8,2.0,0.45],[0.12,0.55,0.5]); }
+  if(type === 'healer'){ part(body,'box',0x6e4a2e,[0.8,1.2,0.2],[0.1,1.9,0.1]); part(body,'gem',0x8fffc0,[0.8,2.35,0.2],[0.2,0.3,0.2]); }
+  if(d.boss) [-0.35,0.35].forEach(x => part(body,'cone',0xffd166,[x,2.35,0],[0.14,0.6,0.14]).rotation.z = -x);
+  if(type === 'bossDragon') [-1,1].forEach(k => part(body,'cone',0x7a2030,[k*1.1,1.5,-0.3],[0.6,1.5,0.1]).rotation.z = k*-1.1);
+  g.scale.setScalar(d.size*1.9);
+  g.userData = { body, legs, arms };
+  return g;
+}
+
+function initScene(){
+  renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  document.getElementById('canvas-wrap').appendChild(renderer.domElement);
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(40, 1, 0.1, 300);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x556644, 0.5));
+  const sun = new THREE.DirectionalLight(0xfff0d0, 0.6); sun.position.set(-10,20,8); sun.castShadow = true;
+  Object.assign(sun.shadow.camera, {left:-20, right:20, top:20, bottom:-20});
+  sun.shadow.mapSize.set(2048,2048); sun.shadow.bias = -0.001; scene.add(sun);
+  Object.entries(UNIT).forEach(([k,f]) => geo[k] = f());
+  buildField('village');
+  renderer.domElement.addEventListener('pointerdown', onTap);
+  addEventListener('resize', resize); resize();
+}
+function resize(){
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth/innerHeight;
+  if(camera.aspect < 1){
+    // portrait: look along the field so it runs up the screen, castle at the top
+    const d = Math.max(1, 0.57/camera.aspect);
+    camera.position.set(-24*d, 36*d, 0); camera.lookAt(-2,0,0);
+  } else {
+    const d = Math.max(1, 1.7/camera.aspect);
+    camera.position.set(0, 25*d, 19*d); camera.lookAt(0,0,1);
+  }
+  camera.updateProjectionMatrix();
+  if(mapCamera){ mapCamera.aspect = camera.aspect; mapCamera.updateProjectionMatrix(); }
+}
+
+/* ---------- towers ---------- */
+const TOWER_COLOR = { archer:0x9a6a3a, mage:0x7c5cff, cannon:0x444a55, frost:0x80d0ff };
+function towerStats(t){
+  const d = TOWER[t.type], s = d.levelStats[t.level];
+  return { dmg:d.dmg*s.dmg, rate:d.rate*s.rate, range:d.range*s.range, slow:s.slowBonus };
+}
+function sellValue(t){ return Math.floor(t.spent*0.6); }
+function buildTower(slot){
+  const type = state.selectedTowerType, d = TOWER[type];
+  if(state.gold < d.cost) return toast('Not enough gold');
+  state.gold -= d.cost;
+  const [x,z] = SLOTS[slot];
+  const model = towerModel(type, x, z);
+  state.towers.push({ type, slot, x, z, level:0, cool:0, spent:d.cost, parts:[model] });
+  selectType(null); updateHUD();
+}
+function selectType(type){
+  state.selectedTowerType = type;
+  document.querySelectorAll('[data-tower]').forEach(b => b.classList.toggle('selected', b.dataset.tower === type));
+}
+function selectTower(t){
+  state.selectedTower = t;
+  tpEl.classList.toggle('show', !!t);
+  tlEl.classList.remove('show');
+  if(t) renderPanel();
+}
+function renderPanel(){
+  const t = state.selectedTower, d = TOWER[t.type], s = towerStats(t), cost = d.upgradeCost[t.level];
+  tpIcon.textContent = d.icon; tpName.textContent = d.name; tpLevel.textContent = `Lv ${t.level+1}`;
+  tpStats.innerHTML = `<div>Damage <b>${s.dmg.toFixed(0)}</b></div><div>Shots/s <b>${s.rate.toFixed(2)}</b></div>
+    <div>Range <b>${s.range.toFixed(1)}</b></div><div>${s.slow ? `Slow <b>${Math.round((1-s.slow)*100)}%</b>` : ''}</div>`;
+  tpUpgrade.textContent = cost ? `⬆️ Upgrade ${cost}🪙` : 'Max level';
+  tpUpgrade.disabled = !cost || state.gold < cost;
+  tpSell.textContent = `💰 Sell ${sellValue(t)}🪙`;
+}
+function openTowerList(){
+  selectTower(null);
+  tlBody.innerHTML = state.towers.length ? '' : '<div class="tl-empty">No towers yet</div>';
+  state.towers.forEach(t => {
+    const row = document.createElement('button'); row.className = 'btn tl-row'; row.style.width = '100%';
+    row.textContent = `${TOWER[t.type].icon} ${TOWER[t.type].name} · Lv ${t.level+1}`;
+    row.onclick = () => selectTower(t);
+    tlBody.appendChild(row);
+  });
+  tlEl.classList.add('show');
+}
+function onTap(e){
+  if(state.phase !== 'prep' && state.phase !== 'wave') return;
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera({ x:e.clientX/innerWidth*2-1, y:1-e.clientY/innerHeight*2 }, camera);
+  // nearest slot to the ground point: a bigger finger target than the disc itself
+  const p = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0), -0.5), new THREE.Vector3());
+  if(!p) return;
+  const slot = SLOTS.findIndex(([x,z]) => Math.hypot(p.x-x, p.z-z) < 1.6);
+  const t = state.towers.find(t => t.slot === slot);
+  if(t) return selectTower(t);
+  selectTower(null);
+  if(slot >= 0) state.selectedTowerType ? buildTower(slot) : toast('Pick a tower below first');
+}
+
+/* ---------- enemies and waves ---------- */
+function startWave(){
+  const L = state.currentLevel;
+  state.phase = 'wave';
+  state.waveQueue = Array.from({length:L.enemyCount}, () => L.enemyPool[rand(0, L.enemyPool.length-1)]);
+  if(L.hasBoss && state.waveIndex === state.totalWaves-1) state.waveQueue.push(L.bossPool[rand(0, L.bossPool.length-1)]);
+  state.waveTotal = state.waveQueue.length;
+  state.spawnCooldown = 0;
+  toast(`🌊 Wave ${state.waveIndex+1}`);
+  updateHUD();
+}
+function spawn(type){
+  const d = ENEMY[type], L = state.currentLevel;
+  const hp = d.hp * L.hpMul * (1 + state.waveIndex*0.12);
+  const m = enemyModel(d, type);
+  const bar = part(scene,'box',0x3ddc97,[0,0,0],[1,0.14,0.14]); bar.castShadow = false;
+  state.enemies.push({ ...d, mesh:m, bar, hp, maxHp:hp, dist:0, slowT:0, slowF:1, healT:1, age:0, hit:0, shields:d.shields||0 });
+}
+function position(e, dt=0){
+  let d = e.dist;
+  for(const g of SEGS){
+    if(d <= g.len || g === SEGS[SEGS.length-1]){
+      const k = Math.min(1, d/g.len), step = e.dist*3/e.size;
+      const m = e.mesh, {body, legs, arms} = m.userData, swing = Math.sin(step);
+      m.position.set(g.a[0]+(g.b[0]-g.a[0])*k, 0.06, g.a[1]+(g.b[1]-g.a[1])*k);
+      const want = Math.atan2(g.b[0]-g.a[0], g.b[1]-g.a[1]);
+      const turn = Math.atan2(Math.sin(want-m.rotation.y), Math.cos(want-m.rotation.y));
+      m.rotation.y += dt ? turn*Math.min(1, dt*9) : turn;
+      if(m.userData.mixer) m.userData.mixer.update(dt*m.userData.rate*(e.slowT > 0 ? e.slowF : 1));
+      else {
+      body.position.y = Math.abs(Math.cos(step))*0.2;
+      body.rotation.z = swing*0.08;
+      body.rotation.x = e.speed > 1.5 ? 0.3 : 0.08;
+      legs.forEach((l,i) => l.rotation.x = (i ? -swing : swing)*0.8);
+      arms.forEach((a,i) => a.rotation.x = (i ? swing : -swing)*0.7);
+      }
+      // pop in on spawn, squash when hit
+      e.age += dt; e.hit = Math.max(0, e.hit-dt);
+      const pop = Math.min(1, e.age/0.3), squash = e.hit*1.8, base = e.size*1.9*pop;
+      m.scale.set(base*(1+squash), base*(1-squash), base*(1+squash));
+      e.bar.position.set(m.position.x, e.size*5.2+0.3, m.position.z);
+      e.bar.rotation.y = camera.aspect < 1 ? Math.PI/2 : 0;
+      return;
+    }
+    d -= g.len;
+  }
+}
+/* ---------- effects: each fx has obj and step(dt), which returns false when finished ---------- */
+function burst(pos, color, n=6, size=0.14){
+  for(let i=0;i<n;i++){
+    const obj = part(scene,'gem',color,[pos.x,pos.y,pos.z],[size,size,size]);
+    const v = new THREE.Vector3(Math.random()*4-2, 2+Math.random()*3, Math.random()*4-2);
+    let t = 0.5;
+    fx.push({ obj, step:dt => {
+      v.y -= 12*dt; obj.position.addScaledVector(v, dt); obj.rotation.x += dt*9;
+      obj.scale.setScalar(size*Math.max(0, t/0.5));
+      return (t -= dt) > 0;
+    }});
+  }
+}
+function die(e){
+  const m = e.mesh, {body} = m.userData, base = m.scale.x;
+  if(m.userData.mixer){
+    const {mixer, walk, action} = m.userData;
+    walk.stop(); once(action('Death_C_Skeletons')).timeScale = 1.6;
+    burst(m.position.clone().setY(e.size*2), 0xffd166, e.boss ? 20 : 4);
+    let life = 1.8;
+    fx.push({ obj:m, step:dt => { mixer.update(dt); if((life -= dt) < 0.4) m.position.y -= dt*2*e.size; return life > 0; }});
+    return;
+  }
+  let t = 0.5;
+  burst(m.position.clone().setY(e.size*2), e.color, e.boss ? 24 : 8);
+  burst(m.position.clone().setY(e.size*3), 0xffd166, e.boss ? 10 : 3);
+  fx.push({ obj:m, step:dt => {
+    t -= dt; body.rotation.x = -(1 - t/0.5)*1.5; m.scale.setScalar(base*Math.min(1, t/0.2));
+    return t > 0;
+  }});
+}
+function removeEnemy(e){
+  scene.remove(e.bar);
+  if(e.hp > 0) scene.remove(e.mesh); else die(e);
+  state.enemies.splice(state.enemies.indexOf(e), 1);
+}
+function hurt(e, dmg){
+  if(!state.enemies.includes(e)) return;
+  e.hit = 0.15;
+  e.hp -= e.shields > 0 ? dmg*0.25 : dmg;   // boss shields soak 75% until broken by correct answers
+  if(e.hp <= 0){
+    state.gold += Math.round(e.reward * state.currentLevel.rewardMul);
+    removeEnemy(e); updateHUD();
+  }
+}
+function fire(t, s, target){
+  const d = TOWER[t.type], p = target.mesh.position;
+  const u = t.parts[0].userData;
+  if(t.type === 'archer' || t.type === 'cannon') u.aim = Math.atan2(p.x-t.x, p.z-t.z);
+  u.kick = 1;
+  if(u.shoot){ u.aim = Math.atan2(p.x-t.x, p.z-t.z); u.shoot(); }
+  const size = d.kind === 'ball' ? 0.35 : d.kind === 'arrow' ? 0.13 : 0.24;
+  const color = {arrow:0x4a3020, ball:0x22252c, orb:0xc7a6ff, frost:0x8fe3ff}[d.kind];
+  const from = new THREE.Vector3(t.x, d.kind === 'orb' ? 3.6 : 2.2, t.z), to = p.clone().setY(target.size*2.3);
+  const shot = part(scene,'ball',color, from.toArray(), [size,size,size]);
+  if(d.kind === 'ball') burst(from, 0xffa040, 4);
+  const total = d.kind === 'ball' ? 0.35 : 0.18, arc = d.kind === 'ball' ? 2 : 0.4;
+  let k = 0;
+  fx.push({ obj:shot, step:dt => {
+    k = Math.min(1, k + dt/total);
+    if(state.enemies.includes(target)) to.copy(target.mesh.position).setY(target.size*2.3);
+    shot.position.lerpVectors(from, to, k); shot.position.y += Math.sin(Math.PI*k)*arc;
+    if(k < 1) return true;
+    if(d.kind === 'frost'){ target.slowT = 1.8; target.slowF = s.slow; }
+    else (d.splash ? state.enemies.filter(e => Math.hypot(e.mesh.position.x-to.x, e.mesh.position.z-to.z) <= d.splash) : [target]).forEach(e => hurt(e, s.dmg));
+    burst(to, color, d.splash ? 10 : 3, d.splash ? 0.22 : 0.1);
+    return false;
+  }});
+}
+function endLevel(won){
+  state.phase = won ? 'complete' : 'over';
+  clearTimeout(promptTimeout); closePrompt(); selectTower(null); tlEl.classList.remove('show');
+  if(won) markLevelCompleted(state.currentLevelIndex);
+  ovTitle.textContent = won ? 'Victory!' : 'Castle fallen';
+  ovSub.textContent = won ? `Level ${state.currentLevel.levelNumber} cleared` : 'Upgrade your towers and answer prompts for extra gold.';
+  ovBtn.textContent = 'Back to map';
+  overlay.classList.add('show');
+}
+function clearBattle(){
+  state.enemies.forEach(e => scene.remove(e.mesh, e.bar));
+  state.towers.forEach(t => scene.remove(...t.parts));
+  fx.forEach(f => scene.remove(f.obj));
+  state.enemies = []; state.towers = []; fx = []; state.waveQueue = [];
+  selectType(null); selectTower(null); waveFill.style.width = '0%';
+}
+
+function update(real){
+  if(state.prompt){
+    const left = state.prompt.resolveAt - performance.now();
+    promptTime.textContent = Math.max(0, Math.ceil(left/1000)) + 's';
+    if(left <= 0 && !state.prompt.answered) answerPrompt(null, null);
+  }
+  state.timeScale += (state.targetTimeScale - state.timeScale) * Math.min(1, real*8);
+  const dt = real * state.timeScale;
+  // iterate a copy: a step can add new effects
+  for(const f of [...fx]) if(!f.step(dt)){ scene.remove(f.obj); fx.splice(fx.indexOf(f), 1); }
+  clock += dt;
+  for(const t of state.towers){
+    const g = t.parts[0], u = g.userData, h = u.head;
+    u.age = (u.age || 0) + real; u.kick = Math.max(0, (u.kick || 0) - dt*5);
+    const a = Math.min(1, u.age/0.4), pop = a + Math.sin(a*Math.PI)*0.25;   // overshoot on build
+    const big = 1.15**t.level;
+    g.scale.set(big*pop, big*pop*(1 - u.kick*0.06), big*pop);
+    if(u.aim !== undefined) h.rotation.y += Math.atan2(Math.sin(u.aim-h.rotation.y), Math.cos(u.aim-h.rotation.y))*Math.min(1, dt*14);
+    if(u.mixer) u.mixer.update(dt);
+    else if(t.type === 'cannon' || t.type === 'archer'){
+      h.position.set(-Math.sin(h.rotation.y)*u.kick*0.25, h.userData.y || 0, -Math.cos(h.rotation.y)*u.kick*0.25);
+    } else { h.rotation.y += dt*(1 + u.kick*8); h.position.y = (h.userData.y || 0) + Math.sin(clock*2+t.slot)*0.12 + u.kick*0.2; }
+  }
+  if(state.phase !== 'prep' && state.phase !== 'wave') return;
+
+  if(state.phase === 'prep'){
+    if((state.prepTimer -= dt) <= 0) startWave();
+    return;
+  }
+  if(state.waveQueue.length && (state.spawnCooldown -= dt) <= 0){
+    spawn(state.waveQueue.shift()); state.spawnCooldown = 1.1;
+  }
+  for(const e of [...state.enemies]){
+    e.slowT -= dt;
+    e.dist += e.speed * state.currentLevel.speedMul * 1.6 * (e.slowT > 0 ? e.slowF : 1) * dt;
+    position(e, dt);
+    e.bar.scale.set(1.2*e.hp/e.maxHp, 0.12, 0.12);
+    e.bar.material = mat(e.shields ? 0x80d0ff : 0x3ddc97);
+    if(e.label === 'Healer' && (e.healT -= dt) <= 0){
+      e.healT = 1;
+      state.enemies.forEach(o => { if(o !== e && o.mesh.position.distanceTo(e.mesh.position) < 3) o.hp = Math.min(o.maxHp, o.hp + o.maxHp*0.08); });
+    }
+    if(e.dist >= PATH_LEN){
+      state.castleHP -= e.dmg; removeEnemy(e); updateHUD();
+      if(state.castleHP <= 0) return endLevel(false);
+    }
+  }
+  for(const t of state.towers){
+    if((t.cool -= dt) > 0) continue;
+    const s = towerStats(t);
+    // furthest along the path first
+    const target = state.enemies.filter(e => Math.hypot(e.mesh.position.x-t.x, e.mesh.position.z-t.z) <= s.range)
+      .sort((a,b) => b.dist-a.dist)[0];
+    if(target){ fire(t, s, target); t.cool = 1/s.rate; }
+  }
+  waveFill.style.width = 100*(1 - (state.waveQueue.length + state.enemies.length)/state.waveTotal) + '%';
+  if(!state.waveQueue.length && !state.enemies.length){
+    if(++state.waveIndex >= state.totalWaves) return endLevel(true);
+    state.phase = 'prep'; state.prepTimer = 6;
+    state.gold += 10; updateHUD();
+  }
+  if(state.selectedTower) renderPanel();
+}
+
+/* ---------- controls ---------- */
+document.querySelectorAll('[data-tower]').forEach(b => b.onclick = () => {
+  selectType(state.selectedTowerType === b.dataset.tower ? null : b.dataset.tower);
+});
+document.getElementById('btnRush').onclick = () => {
+  if(!state.prompt && performance.now() - lastAnswer > 3000) openPrompt(pickOp());
+};
+document.getElementById('btnTowerList').onclick = openTowerList;
+tlClose.onclick = () => tlEl.classList.remove('show');
+tpClose.onclick = () => selectTower(null);
+tpUpgrade.onclick = () => {
+  const t = state.selectedTower, cost = TOWER[t.type].upgradeCost[t.level];
+  if(!cost || state.gold < cost) return;
+  state.gold -= cost; t.spent += cost; t.level++;
+  burst({x:t.x,y:2.5,z:t.z}, 0xffd166, 14); updateHUD(); renderPanel();
+};
+tpSell.onclick = () => {
+  const t = state.selectedTower;
+  state.gold += sellValue(t); scene.remove(...t.parts);
+  state.towers.splice(state.towers.indexOf(t), 1);
+  selectTower(null); updateHUD();
+};
+const btnQuit = document.createElement('button');
+btnQuit.className = 'btn'; btnQuit.textContent = '🗺️ Map';
+btnQuit.onclick = () => showMapScreen();
+document.querySelector('.buildbar').appendChild(btnQuit);
+ovBtn.onclick = () => { overlay.classList.remove('show'); showMapScreen(); };
+
+let lastFrame = performance.now();
+function loop(now){
+  update(Math.min(0.05, Math.max(0, (now-lastFrame)/1000)));
+  lastFrame = now;
+  if(document.body.classList.contains('on-map')) renderMap(Math.min(0.05, Math.max(0, (now-(loop.prev||now))/1000)));
+  else renderer.render(scene, camera);
+  loop.prev = now;
+  requestAnimationFrame(loop);
+}
+
+/* ============================================================
+   INIT
+   ============================================================ */
+loadProgress();
+updateHUD();
+function showLanding(){
+  document.querySelectorAll('#yearGrid button').forEach((b,i) => b.classList.toggle('selected', i+1 === year));
+  document.getElementById('landing').classList.add('show');
+}
+function chooseYear(y){
+  year = y;
+  try { localStorage.setItem(YEAR_KEY, y); } catch(e){}
+  document.getElementById('yearBtn').textContent = `🎓 Year ${y} · Change`;
+  document.getElementById('landing').classList.remove('show');
+}
+for(let y=1; y<=6; y++){
+  const b = document.createElement('button');
+  b.innerHTML = `Year ${y}<small>Age ${y+6}</small>`;
+  b.onclick = () => chooseYear(y);
+  document.getElementById('yearGrid').appendChild(b);
+}
+document.getElementById('yearBtn').onclick = showLanding;
+if(year) document.getElementById('yearBtn').textContent = `🎓 Year ${year} · Change`;
+showLanding();
+
+initScene();
+loadRigs();
+showMapScreen();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
