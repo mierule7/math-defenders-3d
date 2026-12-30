@@ -1069,7 +1069,48 @@ function prop(parent, name, x, y, z, width, turn=0, tint=0xffffff){
 }
 function once(a){ a.reset().setLoop(THREE.LoopOnce); a.clampWhenFinished = true; return a.play(); }
 
-function towerModel(type, x, z){
+// what each tower becomes: level 1, 2, 3
+const TIERS = { archer:['Scout','Ranger','Royal Archer'], mage:['Apprentice','Sorcerer','Archmage'],
+  cannon:['Iron Cannon','Steel Cannon','Golden Twin Cannon'], frost:['Ice Shard','Frost Spire','Winter Crown'] };
+const CLOTH = [0xffffff, 0x5fa8ff, 0xffc23a];
+const SHOT = { arrow:[0x6b4a2a,0xdfe8f5,0xff7a1a], ball:[0x22252c,0x5d86b8,0xff6a1a], orb:[0xc7a6ff,0x6fd0ff,0xffd166], frost:[0x8fe3ff,0xc9f4ff,0xffffff] };
+function glow(mesh, color){ mesh.material = mats['glow'+color] || (mats['glow'+color] = new THREE.MeshBasicMaterial({color})); return mesh; }
+// trim and flags on the tower itself
+function decorate(g, type, level, top){
+  if(!level) return;
+  const metal = level === 1 ? 0xcfd8e6 : 0xffc23a, cloth = level === 1 ? 0x2f6fd6 : 0xd6303f;
+  part(g,'cyl',metal,[0,0.12,0],[1.05,0.2,1.05]);
+  part(g,'cyl',metal,[0,(top || 2)*0.62,0],[0.72,0.1,0.72]);
+  (level === 1 ? [[-0.9,0]] : [[-0.9,0],[0.9,0]]).forEach(([x,z]) => {
+    part(g,'box',0x5a4030,[x,1.1,z],[0.07,2.2,0.07]);
+    part(g,'box',cloth,[x,1.85,z+0.3],[0.06,0.55,0.55]);
+    glow(part(g,'gem',metal,[x,2.35,z],[0.12,0.18,0.12]), metal);
+  });
+  if(level === 2){                       // orbiting gems mark a fully upgraded tower
+    const orbit = new THREE.Group(); orbit.position.y = (top || 2) + 0.5; g.add(orbit);
+    const c = {archer:0xffd166, mage:0xff8ae0, cannon:0xff8a30, frost:0xbff4ff}[type];
+    [0,1,2,3].forEach(i => glow(part(orbit,'gem',c,[Math.cos(i*1.57)*1.15,0,Math.sin(i*1.57)*1.15],[0.14,0.22,0.14]), c));
+    g.userData.orbit = orbit;
+  }
+}
+// arrows look like arrows; better ones get metal or flaming tips
+function shotModel(kind, level, from){
+  const c = SHOT[kind][level];
+  if(kind !== 'arrow'){
+    const size = (kind === 'ball' ? 0.3 : 0.2) * (1 + level*0.3);
+    const m = part(scene, kind === 'ball' ? 'ball' : 'gem', c, from.toArray(), [size,size,size]);
+    return (kind !== 'ball' || level === 2) ? glow(m, c) : m;
+  }
+  const g = new THREE.Group(); g.position.copy(from); scene.add(g);
+  part(g,'box',0x6b4a2a,[0,0,0],[0.07,0.07,0.8]);
+  const tip = part(g,'gem',c,[0,0,0.48],[0.11+level*0.04,0.11+level*0.04,0.22+level*0.05]);
+  if(level === 2) glow(tip, c);
+  [-0.09,0.09].forEach(x => part(g,'box',CLOTH[level],[x,0,-0.38],[0.12,0.03,0.22]));
+  g.scale.setScalar(1.2);
+  return g;
+}
+
+function towerModel(type, x, z, level=0){
   const g = group(x,z), head = new THREE.Group(); g.add(head);
   if(type === 'archer'){
     [[-.45,-.45],[.45,-.45],[-.45,.45],[.45,.45]].forEach(([a,b]) => part(g,'box',0x7a5230,[a,0.95,b],[0.18,1.4,0.18]));
@@ -1086,13 +1127,19 @@ function towerModel(type, x, z){
   } else if(type === 'cannon'){
     part(g,'taper',0x8b857a,[0,0.75,0],[0.9,0.9,0.9]);
     for(let i=0;i<6;i++) part(g,'box',0x8b857a,[Math.cos(i)*0.68,1.35,Math.sin(i)*0.68],[0.3,0.3,0.3]);
-    part(head,'ball',0x3a3f4a,[0,1.55,0],[0.5,0.45,0.5]);
-    part(head,'cyl',0x23262e,[0,1.7,0.6],[0.24,1.2,0.24]).rotation.x = Math.PI/2;
-    part(head,'cyl',0xe0a040,[0,1.7,1.15],[0.3,0.14,0.3]).rotation.x = Math.PI/2;
+    const metal = [0x3a3f4a, 0x6f8fb5, 0xd9a520][level], len = 1.2 + level*0.25;
+    part(head,'ball',metal,[0,1.55,0],[0.5+level*0.08,0.45+level*0.05,0.5+level*0.08]);
+    (level === 2 ? [-0.27,0.27] : [0]).forEach(bx => {
+      part(head,'cyl',level ? metal : 0x23262e,[bx,1.7,len/2],[0.22+level*0.02,len,0.22+level*0.02]).rotation.x = Math.PI/2;
+      [len, ...(level ? [len*0.55] : [])].forEach(bz =>
+        part(head,'cyl',level === 2 ? 0xd6303f : 0xe0a040,[bx,1.7,bz],[0.29,0.13,0.29]).rotation.x = Math.PI/2);
+    });
   } else {
     part(g,'taper',0xbfd8ee,[0,0.65,0],[0.85,0.7,0.85]);
     part(head,'gem',0x8fe3ff,[0,2.0,0],[0.5,1.2,0.5]);
-    [0,1,2].forEach(i => part(head,'gem',0xd8f6ff,[Math.cos(i*2.1)*0.75,1.3,Math.sin(i*2.1)*0.75],[0.18,0.45,0.18]));
+    const n = 3 + level*2;
+    for(let i=0;i<n;i++){ const a = i/n*Math.PI*2; part(head,'gem',level === 2 ? 0xffffff : 0xd8f6ff,[Math.cos(a)*0.75,1.3+level*0.15,Math.sin(a)*0.75],[0.18,0.45+level*0.18,0.18]); }
+    if(level) glow(part(head,'gem',0xbff4ff,[0,3.4,0],[0.22*level,0.35*level,0.22*level]), 0xbff4ff);
   }
   const base = {archer:'building_tower_base_green', mage:'building_tower_base_blue', cannon:'building_tower_base_red', frost:'building_tower_base_blue'}[type];
   let top = 0;
@@ -1104,17 +1151,24 @@ function towerModel(type, x, z){
     if(type === 'frost') head.position.y = top - 0.7;
     head.userData.y = head.position.y;
   }
-  const rider = type === 'archer' ? ['Rogue_Hooded', /Knife|1H_Crossbow|Throwable/, 1.8, '2H_Ranged_Shoot']
-    : type === 'mage' ? ['Mage', /Spellbook|1H_Wand/, 2.3, 'Spellcast_Shoot'] : null;
+  const rider = type === 'archer' ? ['Rogue_Hooded', level ? /Knife|1H_Crossbow|Throwable/ : /Knife|2H_Crossbow|Throwable/, 1.8, '2H_Ranged_Shoot']
+    : type === 'mage' ? ['Mage', level ? /Spellbook$|Spellbook_open|1H_Wand/ : /Spellbook|2H_Staff/, 2.3, 'Spellcast_Shoot'] : null;
   if(rider && RIGS[rider[0]]){
     const [name, hide, y, clip] = rider, r = makeRig(name, 0xffffff, hide);
-    head.clear(); r.obj.position.y = top || y; r.obj.scale.setScalar(0.8); head.add(r.obj);
+    head.clear(); r.obj.position.y = top || y; r.obj.scale.setScalar(0.8 + level*0.07); head.add(r.obj);
+    if(level) r.obj.traverse(o => { if(o.isMesh && /Cape|Hat|Body/i.test(o.name)){ o.material.map = null; o.material.color.set(CLOTH[level]); o.material.needsUpdate = true; } });
+    if(type === 'archer' && level){
+      const y0 = (top || y) + 2.05*(0.8 + level*0.07);
+      if(level === 1) part(head,'cone',0x5fa8ff,[0.18,y0+0.18,-0.1],[0.1,0.6,0.1]).rotation.z = -0.5;
+      else { part(head,'cyl',0xffc23a,[0,y0+0.05,0],[0.36,0.14,0.36]); [0,1,2,3,4].forEach(i => part(head,'cone',0xffc23a,[Math.cos(i*1.256)*0.3,y0+0.25,Math.sin(i*1.256)*0.3],[0.09,0.3,0.09])); }
+    }
     if(type === 'mage' && !top) g.children.filter(o => o.geometry === geo.cone).forEach(o => g.remove(o));
     const idle = r.action('Idle').play(), shoot = r.action(clip);
     r.mixer.addEventListener('finished', () => { shoot.stop(); idle.play(); });
     g.userData.mixer = r.mixer;
     g.userData.shoot = () => { idle.stop(); once(shoot).timeScale = 2; };
   }
+  decorate(g, type, level, top);
   g.userData.head = head;
   return g;
 }
@@ -1210,7 +1264,7 @@ function selectTower(t){
 }
 function renderPanel(){
   const t = state.selectedTower, d = TOWER[t.type], s = towerStats(t), cost = d.upgradeCost[t.level];
-  tpIcon.textContent = d.icon; tpName.textContent = d.name; tpLevel.textContent = `Lv ${t.level+1}`;
+  tpIcon.textContent = d.icon; tpName.textContent = TIERS[t.type][t.level]; tpLevel.textContent = `Lv ${t.level+1}`;
   tpStats.innerHTML = `<div>Damage <b>${s.dmg.toFixed(0)}</b></div><div>Shots/s <b>${s.rate.toFixed(2)}</b></div>
     <div>Range <b>${s.range.toFixed(1)}</b></div><div>${s.slow ? `Slow <b>${Math.round((1-s.slow)*100)}%</b>` : ''}</div>`;
   tpUpgrade.textContent = cost ? `⬆️ Upgrade ${cost}🪙` : 'Max level';
@@ -1340,10 +1394,9 @@ function fire(t, s, target){
   if(t.type === 'archer' || t.type === 'cannon') u.aim = Math.atan2(p.x-t.x, p.z-t.z);
   u.kick = 1;
   if(u.shoot){ u.aim = Math.atan2(p.x-t.x, p.z-t.z); u.shoot(); }
-  const size = d.kind === 'ball' ? 0.35 : d.kind === 'arrow' ? 0.13 : 0.24;
-  const color = {arrow:0x4a3020, ball:0x22252c, orb:0xc7a6ff, frost:0x8fe3ff}[d.kind];
-  const from = new THREE.Vector3(t.x, d.kind === 'orb' ? 3.6 : 2.2, t.z), to = p.clone().setY(target.size*2.3);
-  const shot = part(scene,'ball',color, from.toArray(), [size,size,size]);
+  const color = SHOT[d.kind][t.level];
+  const from = new THREE.Vector3(t.x, d.kind === 'orb' ? 3.6 : d.kind === 'arrow' ? 2.7 : 2.2, t.z), to = p.clone().setY(target.size*2.3);
+  const shot = shotModel(d.kind, t.level, from);
   if(d.kind === 'ball') burst(from, 0xffa040, 4);
   const total = d.kind === 'ball' ? 0.35 : 0.18, arc = d.kind === 'ball' ? 2 : 0.4;
   let k = 0;
@@ -1351,6 +1404,8 @@ function fire(t, s, target){
     k = Math.min(1, k + dt/total);
     if(state.enemies.includes(target)) to.copy(target.mesh.position).setY(target.size*2.3);
     shot.position.lerpVectors(from, to, k); shot.position.y += Math.sin(Math.PI*k)*arc;
+    if(d.kind === 'arrow') shot.lookAt(to);
+    if(t.level === 2 && Math.random() < 0.35) burst(shot.position, color, 1, 0.09);   // fire trail
     if(k < 1) return true;
     if(d.kind === 'frost'){ target.slowT = 1.8; target.slowF = s.slow; }
     else (d.splash ? state.enemies.filter(e => Math.hypot(e.mesh.position.x-to.x, e.mesh.position.z-to.z) <= d.splash) : [target]).forEach(e => hurt(e, s.dmg));
@@ -1390,7 +1445,8 @@ function update(real){
     const g = t.parts[0], u = g.userData, h = u.head;
     u.age = (u.age || 0) + real; u.kick = Math.max(0, (u.kick || 0) - dt*5);
     const a = Math.min(1, u.age/0.4), pop = a + Math.sin(a*Math.PI)*0.25;   // overshoot on build
-    const big = 1.15**t.level;
+    const big = 1 + t.level*0.06;
+    if(u.orbit) u.orbit.rotation.y += dt*2;
     g.scale.set(big*pop, big*pop*(1 - u.kick*0.06), big*pop);
     if(u.aim !== undefined) h.rotation.y += Math.atan2(Math.sin(u.aim-h.rotation.y), Math.cos(u.aim-h.rotation.y))*Math.min(1, dt*14);
     if(u.mixer) u.mixer.update(dt);
@@ -1453,7 +1509,11 @@ tpUpgrade.onclick = () => {
   const t = state.selectedTower, cost = TOWER[t.type].upgradeCost[t.level];
   if(!cost || state.gold < cost) return;
   state.gold -= cost; t.spent += cost; t.level++;
-  burst({x:t.x,y:2.5,z:t.z}, 0xffd166, 14); updateHUD(); renderPanel();
+  const aim = t.parts[0].userData.aim;
+  scene.remove(t.parts[0]);
+  t.parts = [towerModel(t.type, t.x, t.z, t.level)];
+  t.parts[0].userData.aim = aim;
+  burst({x:t.x,y:2.5,z:t.z}, 0xffd166, 24, 0.2); toast(`⭐ ${TIERS[t.type][t.level]}!`); updateHUD(); renderPanel();
 };
 tpSell.onclick = () => {
   const t = state.selectedTower;
