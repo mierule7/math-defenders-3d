@@ -63,9 +63,12 @@
       out = ctx.createGain(); out.gain.value = 4; out.connect(limit);
       setInterval(music, 100);
     }
-    if (ctx.state === 'suspended' && !document.hidden) ctx.resume();
+    // iPhones: play even with the silent switch on, and recover after a call or app switch
+    if (navigator.audioSession) navigator.audioSession.type = 'playback';
+    if (ctx.state !== 'running' && !document.hidden) ctx.resume();
   }
   addEventListener('pointerdown', unlock, true);
+  addEventListener('touchend', unlock, true);
   addEventListener('click', e => { unlock(); if (e.target.closest('button')) play('tap'); }, true);
   document.addEventListener('visibilitychange', () => { if (ctx) document.hidden ? ctx.suspend() : ctx.resume(); });
 
