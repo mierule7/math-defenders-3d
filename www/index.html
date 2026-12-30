@@ -1111,6 +1111,25 @@ function shotModel(kind, level, from){
   return g;
 }
 
+// the building grows with each level; returns the new platform height
+function fortify(g, type, level, top){
+  if(!level) return top;
+  const stone = 0x9a9ca8, trim = level === 2 ? 0xffc23a : 0xcfd8e6;
+  const roof = {archer:0x2f8f46, mage:0x7a45d0, cannon:0xc0392b, frost:0x4fb8f0}[type];
+  const rise = level === 1 ? 0.7 : 1.3, r = level === 1 ? 0.92 : 1.08, y = top - 0.15 + rise;
+  part(g,'cyl',stone,[0,top-0.15+rise/2,0],[0.68,rise,0.68]);
+  part(g,'cyl',roof,[0,y-0.22,0],[0.76,0.2,0.76]);
+  part(g,'cyl',stone,[0,y,0],[r,0.22,r]);
+  part(g,'cyl',trim,[0,y-0.1,0],[r+0.05,0.08,r+0.05]);
+  for(let i=0;i<8;i++){ const a = i*Math.PI/4 + Math.PI/8; part(g,'box',stone,[Math.cos(a)*(r-0.12),y+0.24,Math.sin(a)*(r-0.12)],[0.22,0.28,0.22]); }
+  if(level === 2) [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([a,b]) => {
+    part(g,'cyl',stone,[a*0.78,0.9,b*0.78],[0.32,1.8,0.32]);
+    part(g,'cyl',trim,[a*0.78,1.82,b*0.78],[0.38,0.1,0.38]);
+    part(g,'cone',roof,[a*0.78,2.25,b*0.78],[0.45,0.8,0.45]);
+  });
+  return y + 0.1;
+}
+
 function towerModel(type, x, z, level=0){
   const g = group(x,z), head = new THREE.Group(); g.add(head);
   if(type === 'archer'){
@@ -1147,6 +1166,7 @@ function towerModel(type, x, z, level=0){
   if(RIGS[base]){
     g.children.filter(o => o !== head).forEach(o => g.remove(o));
     top = prop(g, base, 0, 0, 0, 1.8);
+    top = fortify(g, type, level, top);
     // cannon and crystal sit on top of the stone base
     if(type === 'cannon') head.position.y = top - 1.3;
     if(type === 'frost') head.position.y = top - 0.7;
@@ -1171,6 +1191,7 @@ function towerModel(type, x, z, level=0){
   }
   decorate(g, type, level, top);
   g.userData.head = head;
+  g.userData.top = top || 1.8;
   return g;
 }
 
@@ -1455,7 +1476,7 @@ function fire(t, s, target){
   u.kick = 1;
   if(u.shoot){ u.aim = Math.atan2(p.x-t.x, p.z-t.z); u.shoot(); }
   const color = SHOT[d.kind][t.level];
-  const from = new THREE.Vector3(t.x, d.kind === 'orb' ? 3.6 : d.kind === 'arrow' ? 2.7 : 2.2, t.z), to = p.clone().setY(target.size*2.3);
+  const from = new THREE.Vector3(t.x, (u.top + {orb:1.6, arrow:0.9, ball:0.4, frost:1.5}[d.kind]) * t.parts[0].scale.y, t.z), to = p.clone().setY(target.size*2.3);
   const shot = shotModel(d.kind, t.level, from);
   if(d.kind === 'ball') burst(from, 0xffa040, 4);
   const total = d.kind === 'ball' ? 0.35 : 0.18, arc = d.kind === 'ball' ? 2 : 0.4;
