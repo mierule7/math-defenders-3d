@@ -1,6 +1,10 @@
 # Math Defenders 3D
 Tower defence game for practising math, Year 1 to Year 6.
 
+**Play online:** https://mierule7.github.io/math-defenders-3d/
+
+**Android APK:** https://github.com/mierule7/math-defenders-3d/releases
+
 The game is in `www/`; the Android wrapper is `app/`. 3D models: KayKit by Kay Lousberg (CC0). three.js r128 (MIT).
 
 ## Workflow
