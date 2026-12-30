@@ -948,7 +948,7 @@ const LOOK = {
   village: { grass:0x7cbf4f, path:0xd9b77a, leaf:0x3f8f46, rock:0x9a9c94, sky:0x9fd3ff, tree:'round' },
   mountain:{ tint:0xd8e0d0, grass:0x8a9a6a, path:0xbfa888, leaf:0x2f6b48, rock:0x8b8f9c, sky:0xb9c8e0, tree:'pine' },
   bridge:  { grass:0x6aa878, path:0xcbb89a, leaf:0x357a55, rock:0x8d8a84, sky:0xf3d3ac, tree:'round' },
-  ice:     { tint:0xb8e0ff, grass:0xdcecf7, path:0x9fb9d6, leaf:0x5f93a8, rock:0xb8d8f0, sky:0x8fb4dd, tree:'pine' },
+  ice:     { water:0xa8dcf5, tint:0xb8e0ff, grass:0xc9dcec, path:0x96b0cc, leaf:0x5f93a8, rock:0xb8d8f0, sky:0x8fb4dd, tree:'pine' },
   dragon:  { tint:0x9a6a70, grass:0x4b3540, path:0x8a5a48, leaf:0x2a1a22, rock:0x6a4a52, sky:0x5a2030, tree:'pine' }
 };
 let decor, clock = 0;
@@ -973,12 +973,42 @@ function nearPath(x,z,r){
   });
 }
 
+// soft colour patches, a lake and a surrounding forest, so there's no empty space around the field
+function scenery(c){
+  let seed = 7;
+  const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647;
+  const disc = geo.disc || (geo.disc = new THREE.CircleGeometry(1, 20));
+  const flat = (color, x, y, z, sx, sz) => {
+    const m = part(decor,'box',color,[x,y,z],[sx,sz,1]); m.geometry = disc; m.rotation.x = -Math.PI/2; m.castShadow = false;
+  };
+  const shade = k => new THREE.Color(c.grass).lerp(new THREE.Color(k > 1 ? 0xffffff : 0x000000), Math.abs(1-k)).getHex();
+  for(let i=0;i<70;i++) flat(shade(i%2 ? 0.94 : 1.05), rnd()*90-45, 0.004 + i*0.00005, rnd()*56-28, 1.5+rnd()*3.5, 1+rnd()*2.5);
+  const water = c.water || 0x4fa8d8;
+  [[-27,9,7,5],[29,-9,8,5]].forEach(([x,z,a,b]) => { flat(0xd9c9a0,x,0.012,z,a+0.7,b+0.7); flat(water,x,0.016,z,a,b); });
+  for(let i=0, placed=0; i<900 && placed<150; i++){
+    const x = rnd()*104-52, z = rnd()*60-30, k = 0.8+rnd()*0.8;
+    const inField = Math.abs(x) < 16.5 && z > -16 && z < 12;
+    const inLake = Math.hypot((x+27)/8.5,(z-9)/6.5) < 1 || Math.hypot((x-29)/9.5,(z+9)/6.5) < 1;
+    if(inField || inLake) continue;
+    placed++;
+    const rock = placed % 9 === 0;
+    if(!prop(decor, rock ? 'rock_single_A' : placed % 2 ? 'tree_single_A' : 'tree_single_B', x, 0, z, (rock ? 1.4 : 1.9)*k, rnd()*6, c.tint))
+      part(decor,'cone',c.leaf,[x,k,z],[0.8*k,2*k,0.8*k]);
+  }
+  // outer scenery casts no shadows: cheaper to draw on phones
+  decor.traverse(o => { if(o.isMesh && (Math.abs(o.position.x) > 17 || Math.abs(o.position.z) > 13)) o.traverse(m => m.castShadow = false); });
+}
+
 function buildField(theme){
   if(decor) scene.remove(decor);
   const c = LOOK[theme]; decor = group(); slotMeshes = [];
   scene.background = new THREE.Color(c.sky);
-  part(decor,'box',c.grass,[0,-0.4,0],[32,0.8,22]);
-  part(decor,'box',0x8a6040,[0,-1.8,0],[31.6,2,21.6]);
+  part(decor,'box',c.grass,[0,-0.4,0],[180,0.8,140]);
+  // dark rim so the path reads clearly
+  const rim = new THREE.Color(c.path).multiplyScalar(0.72).getHex();
+  SEGS.forEach(({a,b}) => part(decor,'box',rim,[(a[0]+b[0])/2,0.015,(a[1]+b[1])/2],
+    [Math.abs(b[0]-a[0])+2.2, 0.03, Math.abs(b[1]-a[1])+2.2]));
+  scenery(c);
   SEGS.forEach(({a,b}) => part(decor,'box',c.path,[(a[0]+b[0])/2,0.03,(a[1]+b[1])/2],
     [Math.abs(b[0]-a[0])+1.8, 0.06, Math.abs(b[1]-a[1])+1.8]));
   SLOTS.forEach(([x,z]) => {
@@ -1062,7 +1092,7 @@ function prop(parent, name, x, y, z, width, turn=0, tint=0xffffff){
   o.traverse(m => {
     if(!m.isMesh) return;
     const map = m.material.map; if(map) map.encoding = THREE.LinearEncoding;
-    m.material = propMats[name+tint] || (propMats[name+tint] = new THREE.MeshLambertMaterial({map, color:tint}));
+    m.material = propMats[name+tint] || (propMats[name+tint] = new THREE.MeshLambertMaterial({map, color:tint, emissive:tint === 0xb8e0ff ? 0x55707c : 0x000000}));
     m.castShadow = m.receiveShadow = true;
   });
   o.scale.setScalar(k); o.rotation.y = turn; o.position.set(x, y - box.min.y*k, z); parent.add(o);
@@ -1233,9 +1263,9 @@ function initScene(){
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   document.getElementById('canvas-wrap').appendChild(renderer.domElement);
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(40, 1, 0.1, 300);
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x556644, 0.5));
-  const sun = new THREE.DirectionalLight(0xfff0d0, 0.6); sun.position.set(-10,20,8); sun.castShadow = true;
+  camera = new THREE.PerspectiveCamera(24, 1, 0.1, 400);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a9a80, 0.72));
+  const sun = new THREE.DirectionalLight(0xfff0d0, 0.38); sun.position.set(-6,24,6); sun.castShadow = true;
   Object.assign(sun.shadow.camera, {left:-20, right:20, top:20, bottom:-20});
   sun.shadow.mapSize.set(2048,2048); sun.shadow.bias = -0.001; scene.add(sun);
   Object.entries(UNIT).forEach(([k,f]) => geo[k] = f());
@@ -1248,11 +1278,11 @@ function resize(){
   camera.aspect = innerWidth/innerHeight;
   if(camera.aspect < 1){
     // portrait: look along the field so it runs up the screen, castle at the top
-    const d = Math.max(1, 0.57/camera.aspect);
-    camera.position.set(-24*d, 36*d, 0); camera.lookAt(-2,0,0);
+    const d = Math.max(1, 0.63/camera.aspect);
+    camera.position.set(-35*d, 66*d, 0); camera.lookAt(-0.8,0,0);
   } else {
     const d = Math.max(1, 1.7/camera.aspect);
-    camera.position.set(0, 25*d, 19*d); camera.lookAt(0,0,1);
+    camera.position.set(0, 48*d, 26*d); camera.lookAt(0,0,1);
   }
   camera.updateProjectionMatrix();
   if(mapCamera){ mapCamera.aspect = camera.aspect; mapCamera.updateProjectionMatrix(); }
