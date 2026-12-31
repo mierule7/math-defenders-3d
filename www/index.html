@@ -999,7 +999,7 @@ function scenery(c){
   const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647;
   const disc = geo.disc || (geo.disc = new THREE.CircleGeometry(1, 20));
   const flat = (color, x, y, z, sx, sz) => {
-    const m = part(decor,'box',color,[x,y,z],[sx,sz,1]); m.geometry = disc; m.rotation.x = -Math.PI/2; m.castShadow = false;
+    const m = part(decor,'box',color,[x,y,z],[sx,sz,1]); m.geometry = disc; m.visible = Math.abs(height(x-sx) - height(x+sx)) < 0.05; m.rotation.x = -Math.PI/2; m.castShadow = false;
   };
   const shade = k => new THREE.Color(c.grass).lerp(new THREE.Color(k > 1 ? 0xffffff : 0x000000), Math.abs(1-k)).getHex();
   for(let i=0;i<70;i++) flat(shade(i%2 ? 0.94 : 1.05), rnd()*90-45, 0.004 + i*0.00005, rnd()*56-28, 1.5+rnd()*3.5, 1+rnd()*2.5);
@@ -1028,19 +1028,60 @@ function noOutline(root){
     o.material.userData.outlineParameters = {visible:false};
   });
 }
+const HILLS = [[-7.6,-5.2,2.2],[0.8,3.2,2.2],[7.4,10,3.4]];     // [from x, to x, rise]
+function height(x){
+  return HILLS.reduce((h,[a,b,rise]) => { const k = Math.max(0, Math.min(1, (x-a)/(b-a))); return h + rise*k*k*(3-2*k); }, 0);
+}
+THREE.Vector3.prototype.liftY = function(dy){ this.y = height(this.x) + dy; return this; };
+// a box draped over the hills
+function draped(color, x, y, z, w, h, d){
+  const g = new THREE.BoxGeometry(w, h, d, Math.ceil(w*4), 1, 1); g.translate(x, y, z);
+  const p = g.attributes.position;
+  for(let i=0;i<p.count;i++) p.setY(i, p.getY(i) + height(p.getX(i)));
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, mat(color)); m.receiveShadow = true; m.userData.shaped = true; decor.add(m); return m;
+}
+function land(c){
+  const g = new THREE.PlaneGeometry(180, 140, 720, 1); g.rotateX(-Math.PI/2);
+  const p = g.attributes.position, colors = [], grass = new THREE.Color(c.grass), slope = new THREE.Color(c.rock).multiplyScalar(0.78);
+  for(let i=0;i<p.count;i++){
+    const x = p.getX(i), steep = Math.min(1, Math.abs(height(x+0.3) - height(x-0.3))*4), col = grass.clone().lerp(slope, steep);
+    p.setY(i, height(x)); colors.push(col.r, col.g, col.b);
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3)); g.computeVertexNormals();
+  const m = new THREE.Mesh(g, toon({vertexColors:true})); m.receiveShadow = true; m.userData.shaped = true; decor.add(m);
+}
 function buildField(theme){
+  buildFlat(theme);
+  decor.children.forEach(o => { if(!o.userData.shaped) o.position.y += height(o.position.x); });
+  // peaks around and behind the castle
+  [[20,-7,9],[21,11,8],[26,2,15]].forEach(([x,z,w]) => prop(decor,'mountain_A', x, height(x)-0.4, z, w, x, LOOK[theme].tint));
+}
+function buildFlat(theme){
   if(decor) scene.remove(decor);
   const c = LOOK[theme]; decor = group(); slotMeshes = [];
   scene.background = new THREE.Color(c.sky);
-  part(decor,'box',c.grass,[0,-0.4,0],[180,0.8,140]);
+  land(c);
   // dark rim so the path reads clearly
   const rim = new THREE.Color(c.path).multiplyScalar(0.88).getHex();
-  SEGS.forEach(({a,b}) => part(decor,'box',rim,[(a[0]+b[0])/2,0.012,(a[1]+b[1])/2],
-    [Math.abs(b[0]-a[0])+2.2, 0.03, Math.abs(b[1]-a[1])+2.2]));
+  SEGS.forEach(({a,b}) => draped(rim,(a[0]+b[0])/2,0.012,(a[1]+b[1])/2,
+    Math.abs(b[0]-a[0])+2.2, 0.03, Math.abs(b[1]-a[1])+2.2));
   decor.children.forEach(m => m.castShadow = false);
   scenery(c);
-  SEGS.forEach(({a,b},i) => part(decor,'box',c.path,[(a[0]+b[0])/2,0.03+i*0.0015,(a[1]+b[1])/2],
-    [Math.abs(b[0]-a[0])+1.8, 0.06, Math.abs(b[1]-a[1])+1.8]));
+  // boulders along each cliff, leaving the path and tower spots clear
+  HILLS.forEach(([a,b],n) => { for(let z=-22; z<=22; z+=1.25){
+    const x = (a+b)/2 + Math.sin(z*7+n)*0.35;
+    if(nearPath(x,z,2.1) || SLOTS.some(p => Math.hypot(x-p[0], z-p[1]) < 1.9)) continue;
+    const k = 1.1 + Math.abs(Math.sin(z*3+n))*1.2;
+    prop(decor, n%2 ? 'rock_single_A' : 'rock_single_C', x, -k*0.25, z, k, z, c.tint);
+  }});
+  SEGS.forEach(({a,b},i) => draped(c.path,(a[0]+b[0])/2,0.03+i*0.0015,(a[1]+b[1])/2,
+    Math.abs(b[0]-a[0])+1.8, 0.06, Math.abs(b[1]-a[1])+1.8));
+  // steps where the path climbs
+  SEGS.forEach(({a,b}) => { if(a[1] !== b[1]) return;
+    HILLS.forEach(([from,to]) => { for(let x=from+0.35; x<to; x+=0.6) if(x > Math.min(a[0],b[0]) && x < Math.max(a[0],b[0]))
+      part(decor,"box",new THREE.Color(c.path).multiplyScalar(0.7).getHex(),[x,0.12,a[1]],[0.24,0.34,1.8]); });
+  });
   SLOTS.forEach(([x,z]) => {
     part(decor,'cyl',0x8d8f9e,[x,0.12,z],[1,0.24,1]);
     part(decor,'cyl',0xc9c4b4,[x,0.27,z],[0.75,0.1,0.75]);
@@ -1197,6 +1238,7 @@ function fortify(g, type, level, top){
 
 function towerModel(type, x, z, level=0){
   const g = group(x,z), head = new THREE.Group(); g.add(head);
+  g.position.y = height(x);
   if(type === 'archer'){
     [[-.45,-.45],[.45,-.45],[-.45,.45],[.45,.45]].forEach(([a,b]) => part(g,'box',0x7a5230,[a,0.95,b],[0.18,1.4,0.18]));
     part(g,'box',0x9a6a3a,[0,1.7,0],[1.4,0.2,1.4]);
@@ -1315,10 +1357,10 @@ function resize(){
   if(camera.aspect < 1){
     // portrait: look along the field so it runs up the screen, castle at the top
     const d = Math.max(1, 0.63/camera.aspect);
-    camera.position.set(-35*d, 66*d, 0); camera.lookAt(-0.8,0,0);
+    camera.position.set(-53*d, 58*d, 0); camera.lookAt(0.8,3.4,0);
   } else {
     const d = Math.max(1, 1.7/camera.aspect);
-    camera.position.set(0, 48*d, 26*d); camera.lookAt(0,0,1);
+    camera.position.set(-12*d, 39*d, 50*d); camera.lookAt(1,3.6,-1);
   }
   camera.updateProjectionMatrix();
   if(mapCamera){ mapCamera.aspect = camera.aspect; mapCamera.updateProjectionMatrix(); }
@@ -1374,10 +1416,8 @@ function onTap(e){
   if(state.phase !== 'prep' && state.phase !== 'wave') return;
   const ray = new THREE.Raycaster();
   ray.setFromCamera({ x:e.clientX/innerWidth*2-1, y:1-e.clientY/innerHeight*2 }, camera);
-  // nearest slot to the ground point: a bigger finger target than the disc itself
-  const p = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0), -0.5), new THREE.Vector3());
-  if(!p) return;
-  const slot = SLOTS.findIndex(([x,z]) => Math.hypot(p.x-x, p.z-z) < 1.6);
+  const p = new THREE.Vector3();
+  const slot = SLOTS.findIndex(([x,z]) => ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0), -height(x)-0.5), p) && Math.hypot(p.x-x, p.z-z) < 1.6);
   const t = state.towers.find(t => t.slot === slot);
   if(t) return selectTower(t);
   selectTower(null);
@@ -1424,7 +1464,7 @@ function position(e, dt=0){
     if(d <= g.len || g === SEGS[SEGS.length-1]){
       const k = Math.min(1, d/g.len), step = e.dist*3/e.size;
       const m = e.mesh, {body, legs, arms} = m.userData, swing = Math.sin(step);
-      m.position.set(g.a[0]+(g.b[0]-g.a[0])*k, 0.06, g.a[1]+(g.b[1]-g.a[1])*k);
+      m.position.set(g.a[0]+(g.b[0]-g.a[0])*k, 0, g.a[1]+(g.b[1]-g.a[1])*k); m.position.liftY(0.06);
       const want = Math.atan2(g.b[0]-g.a[0], g.b[1]-g.a[1]);
       const turn = Math.atan2(Math.sin(want-m.rotation.y), Math.cos(want-m.rotation.y));
       m.rotation.y += dt ? turn*Math.min(1, dt*9) : turn;
@@ -1440,7 +1480,7 @@ function position(e, dt=0){
       e.age += dt; e.hit = Math.max(0, e.hit-dt);
       const pop = Math.min(1, e.age/0.3), squash = e.hit*1.8, base = e.size*1.9*pop;
       m.scale.set(base*(1+squash), base*(1-squash), base*(1+squash));
-      e.bar.position.set(m.position.x, e.size*5.2+0.3, m.position.z);
+      e.bar.position.set(m.position.x, m.position.y + e.size*5.2+0.3, m.position.z);
       e.bar.rotation.y = camera.aspect < 1 ? Math.PI/2 : 0;
       return;
     }
@@ -1465,14 +1505,14 @@ function die(e){
   if(m.userData.mixer){
     const {mixer, walk, action} = m.userData;
     walk.stop(); once(action('Death_C_Skeletons')).timeScale = 1.6;
-    burst(m.position.clone().setY(e.size*2), 0xffd166, e.boss ? 20 : 4);
+    burst(m.position.clone().liftY(e.size*2), 0xffd166, e.boss ? 20 : 4);
     let life = 1.8;
     fx.push({ obj:m, step:dt => { mixer.update(dt); if((life -= dt) < 0.4) m.position.y -= dt*2*e.size; return life > 0; }});
     return;
   }
   let t = 0.5;
-  burst(m.position.clone().setY(e.size*2), e.color, e.boss ? 24 : 8);
-  burst(m.position.clone().setY(e.size*3), 0xffd166, e.boss ? 10 : 3);
+  burst(m.position.clone().liftY(e.size*2), e.color, e.boss ? 24 : 8);
+  burst(m.position.clone().liftY(e.size*3), 0xffd166, e.boss ? 10 : 3);
   fx.push({ obj:m, step:dt => {
     t -= dt; body.rotation.x = -(1 - t/0.5)*1.5; m.scale.setScalar(base*Math.min(1, t/0.2));
     return t > 0;
@@ -1486,7 +1526,7 @@ function removeEnemy(e){
 // floating damage numbers: white = normal, gold = big, blue = blocked by a boss shield
 function showDamage(e, amount){
   if(document.querySelectorAll('.dmg').length >= 20) return;      // keep busy waves readable and fast
-  const v = e.mesh.position.clone().setY(e.size*4.5).project(camera);
+  const v = e.mesh.position.clone().liftY(e.size*4.5).project(camera);
   const n = document.createElement('div'); n.className = 'dmg'; n.textContent = Math.max(1, Math.round(amount));
   n.style.left = (v.x+1)/2*innerWidth + (Math.random()*24-12) + 'px';
   n.style.top = (1-v.y)/2*innerHeight + 'px';
@@ -1517,12 +1557,12 @@ let lastStar = 0;
 function impact(e){
   if(calm || performance.now()-lastStar < 350) return;
   lastStar = performance.now();
-  const v = e.mesh.position.clone().setY(e.size*3).project(camera);
+  const v = e.mesh.position.clone().liftY(e.size*3).project(camera);
   popup('star', '', (v.x+1)/2*innerWidth, (1-v.y)/2*innerHeight, 260);
 }
 function powerUp(x, z){
   const m = new THREE.Mesh(new THREE.CylinderGeometry(1.3,1.3,8,20,1,true), new THREE.MeshBasicMaterial({color:0xffe27a, transparent:true, opacity:0.55, side:THREE.DoubleSide, depthWrite:false}));
-  m.material.userData.outlineParameters = {visible:false}; m.position.set(x,4,z); scene.add(m);
+  m.material.userData.outlineParameters = {visible:false}; m.position.set(x,height(x)+4,z); scene.add(m);
   let t = 0.9;
   fx.push({ obj:m, step:dt => { t -= dt; m.scale.set(0.4+t*0.7, 1.4-t*0.5, 0.4+t*0.7); m.material.opacity = Math.max(0, t*0.6); return t > 0; }});
 }
@@ -1545,13 +1585,13 @@ function stickArrow(arrow, target){
     scene.updateMatrixWorld(); target.mesh.attach(arrow); stuck.push(arrow);
     linger(arrow, 3);
   } else {                                                // target already gone: into the ground
-    arrow.position.y = 0.35; arrow.rotation.set(0, arrow.rotation.y, 0); arrow.lookAt(arrow.position.x, -0.6, arrow.position.z+0.7);
+    arrow.position.liftY(0.35); arrow.rotation.set(0, arrow.rotation.y, 0); arrow.lookAt(arrow.position.x, height(arrow.position.x)-0.6, arrow.position.z+0.7);
     linger(arrow, 3);
   }
 }
 function groundMark(pos, color, radius, life, opacity){
   const m = new THREE.Mesh(geo.disc || (geo.disc = new THREE.CircleGeometry(1, 20)), new THREE.MeshBasicMaterial({color, depthWrite:false}));
-  m.rotation.x = -Math.PI/2; m.position.set(pos.x, 0.09 + Math.random()*0.01, pos.z); m.scale.setScalar(radius); scene.add(m);
+  m.rotation.x = -Math.PI/2; m.position.set(pos.x, height(pos.x) + 0.09 + Math.random()*0.01, pos.z); m.scale.setScalar(radius); scene.add(m);
   linger(m, life, opacity);
 }
 // colour the enemy by what hit it: blue = frozen (slowed), purple = magic, dark = scorched
@@ -1580,14 +1620,14 @@ function fire(t, s, target){
   u.kick = 1;
   if(u.shoot){ u.aim = Math.atan2(p.x-t.x, p.z-t.z); u.shoot(); }
   const color = SHOT[d.kind][t.level];
-  const from = new THREE.Vector3(t.x, (u.top + {orb:1.6, arrow:0.9, ball:0.4, frost:1.5}[d.kind]) * t.parts[0].scale.y, t.z), to = p.clone().setY(target.size*2.3);
+  const from = new THREE.Vector3(t.x, (u.top + {orb:1.6, arrow:0.9, ball:0.4, frost:1.5}[d.kind]) * t.parts[0].scale.y + height(t.x), t.z), to = p.clone().liftY(target.size*2.3);
   const shot = shotModel(d.kind, t.level, from);
   if(d.kind === 'ball') burst(from, 0xffa040, 4);
   const total = d.kind === 'ball' ? 0.35 : 0.18, arc = d.kind === 'ball' ? 2 : 0.4;
   let k = 0;
   const flight = { obj:shot, step:dt => {
     k = Math.min(1, k + dt/total);
-    if(state.enemies.includes(target)) to.copy(target.mesh.position).setY(target.size*2.3);
+    if(state.enemies.includes(target)) to.copy(target.mesh.position).liftY(target.size*2.3);
     shot.position.lerpVectors(from, to, k); shot.position.y += Math.sin(Math.PI*k)*arc;
     if(d.kind === 'arrow' && k < 1) shot.lookAt(to);
     if(t.level === 2 && Math.random() < 0.35) burst(shot.position, color, 1, 0.09);   // fire trail
@@ -1703,7 +1743,7 @@ tpUpgrade.onclick = () => {
   scene.remove(t.parts[0]);
   t.parts = [towerModel(t.type, t.x, t.z, t.level)];
   t.parts[0].userData.aim = aim;
-  powerUp(t.x, t.z); burst({x:t.x,y:2.5,z:t.z}, 0xffd166, 24, 0.2); toast(`⭐ ${TIERS[t.type][t.level]}!`); updateHUD(); renderPanel();
+  powerUp(t.x, t.z); burst({x:t.x,y:height(t.x)+2.5,z:t.z}, 0xffd166, 24, 0.2); toast(`⭐ ${TIERS[t.type][t.level]}!`); updateHUD(); renderPanel();
 };
 tpSell.onclick = () => {
   const t = state.selectedTower;
