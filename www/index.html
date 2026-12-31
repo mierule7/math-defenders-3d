@@ -951,10 +951,22 @@ function closePrompt(){
 /* ============================================================
    BATTLE ENGINE
    ============================================================ */
-const PATH = [[-14,-6],[-6,-6],[-6,4],[2,4],[2,-4],[9,-4],[9,3],[13,3]];
-const SLOTS = [[-10,-3],[-9,-8.5],[-3,-3],[-3,1],[-9,2],[-1,7],[5,1],[-1,-6],[5,-7],[11.5,-1],[6,5.5],[12,6]];
+// one mountain: the road winds 1.4 turns up it. r is the "distance from the summit" (1 = foot)
+const radius = (x,z) => Math.hypot(x/14, z/10);
+const PATH = Array.from({length:61}, (_,i) => { const k = i/60, a = Math.PI + k*Math.PI*2.8, r = 1.04 - k*0.79;
+  return [Math.cos(a)*r*14, Math.sin(a)*r*10]; });
 const SEGS = PATH.slice(1).map((p,i)=>({ a:PATH[i], b:p, len:Math.hypot(p[0]-PATH[i][0], p[1]-PATH[i][1]) }));
 const PATH_LEN = SEGS.reduce((s,g)=>s+g.len, 0);
+// 12 tower spots beside the road, spread out as evenly as possible
+const SLOTS = (() => {
+  const near = (x,z) => Math.min(...SEGS.map(({a,b}) => { const dx=b[0]-a[0], dz=b[1]-a[1], k=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz))); return Math.hypot(x-a[0]-dx*k, z-a[1]-dz*k); }));
+  const spots = [];
+  for(let x=-14; x<=14; x+=0.5) for(let z=-10; z<=10; z+=0.5){ const d = near(x,z), r = radius(x,z); if(d >= 2 && d <= 2.7 && r > 0.36 && r < 1.15) spots.push([x,z]); }
+  const picked = [spots.reduce((a,b) => radius(...b) < radius(...a) ? b : a)];
+  const gap = p => Math.min(...picked.map(q => Math.hypot(p[0]-q[0], p[1]-q[1])));
+  while(picked.length < 12) picked.push(spots.reduce((a,b) => gap(b) > gap(a) ? b : a));
+  return picked;
+})();
 
 let outline, scene, camera, renderer, slotMeshes = [], fx = [], lastAnswer = 0;
 const geo = {}, mats = {};
@@ -999,12 +1011,12 @@ function scenery(c){
   const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647;
   const disc = geo.disc || (geo.disc = new THREE.CircleGeometry(1, 20));
   const flat = (color, x, y, z, sx, sz) => {
-    const m = part(decor,'box',color,[x,y,z],[sx,sz,1]); m.geometry = disc; m.visible = Math.abs(height(x-sx) - height(x+sx)) < 0.05; m.rotation.x = -Math.PI/2; m.castShadow = false;
+    const m = part(decor,'box',color,[x,y,z],[sx,sz,1]); m.geometry = disc; m.visible = height(x-sx,z) + height(x+sx,z) + height(x,z-sz) + height(x,z+sz) < 0.1; m.rotation.x = -Math.PI/2; m.castShadow = false;
   };
   const shade = k => new THREE.Color(c.grass).lerp(new THREE.Color(k > 1 ? 0xffffff : 0x000000), Math.abs(1-k)).getHex();
   for(let i=0;i<70;i++) flat(shade(i%2 ? 0.94 : 1.05), rnd()*90-45, 0.004 + i*0.00005, rnd()*56-28, 1.5+rnd()*3.5, 1+rnd()*2.5);
   const water = c.water || 0x4fa8d8;
-  [[-27,9,7,5],[29,-9,8,5]].forEach(([x,z,a,b]) => { flat(0xd9c9a0,x,0.012,z,a+0.7,b+0.7); flat(water,x,0.016,z,a,b); });
+  [[-27,9,7,5],[29,-9,8,5]].forEach(([x,z,a,b]) => { flat(0xd9c9a0,x,0.05,z,a+0.7,b+0.7); flat(water,x,0.09,z,a,b); });
   for(let i=0, placed=0; i<900 && placed<150; i++){
     const x = rnd()*104-52, z = rnd()*60-30, k = 0.8+rnd()*0.8;
     const inField = Math.abs(x) < 16.5 && z > -16 && z < 12;
@@ -1028,34 +1040,39 @@ function noOutline(root){
     o.material.userData.outlineParameters = {visible:false};
   });
 }
-const HILLS = [[-7.6,-5.2,2.2],[0.8,3.2,2.2],[7.4,10,3.4]];     // [from x, to x, rise]
-function height(x){
-  return HILLS.reduce((h,[a,b,rise]) => { const k = Math.max(0, Math.min(1, (x-a)/(b-a))); return h + rise*k*k*(3-2*k); }, 0);
+const PEAK = 5.8;
+function height(x,z){
+  const k = Math.max(0, Math.min(1, (1.08 - radius(x,z))/0.78));
+  return PEAK * k*k*(1.6 - 0.6*k);
 }
-THREE.Vector3.prototype.liftY = function(dy){ this.y = height(this.x) + dy; return this; };
-// a box draped over the hills
-function draped(color, x, y, z, w, h, d){
-  const g = new THREE.BoxGeometry(w, h, d, Math.ceil(w*4), 1, 1); g.translate(x, y, z);
-  const p = g.attributes.position;
-  for(let i=0;i<p.count;i++) p.setY(i, p.getY(i) + height(p.getX(i)));
-  g.computeVertexNormals();
-  const m = new THREE.Mesh(g, mat(color)); m.receiveShadow = true; m.userData.shaped = true; decor.add(m); return m;
+THREE.Vector3.prototype.liftY = function(dy){ this.y = height(this.x, this.z) + dy; return this; };
+// the road as a ribbon laid on the mountain
+function ribbon(color, half, lift){
+  const pts = [], v = [], index = [];
+  SEGS.forEach(({a,b,len}) => { for(let i=0, n=Math.ceil(len*3); i<n; i++) pts.push([a[0]+(b[0]-a[0])*i/n, a[1]+(b[1]-a[1])*i/n]); });
+  pts.push(PATH[PATH.length-1]);
+  pts.forEach((p,i) => {
+    const a = pts[Math.max(0,i-1)], b = pts[Math.min(pts.length-1,i+1)], l = Math.hypot(b[0]-a[0], b[1]-a[1]);
+    for(const side of [-1,0,1]){ const x = p[0] - (b[1]-a[1])/l*half*side, z = p[1] + (b[0]-a[0])/l*half*side; v.push(x, height(x,z)+lift, z); }
+    if(i) [0,1].forEach(j => { const q = (i-1)*3+j, w = i*3+j; index.push(q,q+1,w, q+1,w+1,w); });
+  });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v,3)); g.setIndex(index); g.computeVertexNormals();
+  const m = new THREE.Mesh(g, mat(color)); m.receiveShadow = true; m.userData.shaped = true; decor.add(m);
 }
 function land(c){
-  const g = new THREE.PlaneGeometry(180, 140, 720, 1); g.rotateX(-Math.PI/2);
-  const p = g.attributes.position, colors = [], grass = new THREE.Color(c.grass), slope = new THREE.Color(c.rock).multiplyScalar(0.78);
+  const g = new THREE.PlaneGeometry(180, 140, 260, 200); g.rotateX(-Math.PI/2);
+  const p = g.attributes.position, colors = [], grass = new THREE.Color(c.grass), rock = new THREE.Color(c.rock);
   for(let i=0;i<p.count;i++){
-    const x = p.getX(i), steep = Math.min(1, Math.abs(height(x+0.3) - height(x-0.3))*4), col = grass.clone().lerp(slope, steep);
-    p.setY(i, height(x)); colors.push(col.r, col.g, col.b);
+    const x = p.getX(i), z = p.getZ(i), h = height(x,z), col = grass.clone().lerp(rock, Math.max(0, Math.min(0.9, (h/PEAK - 0.2)*1.3)));
+    if(h > 0.2) col.multiplyScalar(Math.floor(h/1.15) % 2 ? 0.84 : 1);      // contour bands show the height
+    p.setY(i, h); colors.push(col.r, col.g, col.b);
   }
   g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3)); g.computeVertexNormals();
   const m = new THREE.Mesh(g, toon({vertexColors:true})); m.receiveShadow = true; m.userData.shaped = true; decor.add(m);
 }
 function buildField(theme){
   buildFlat(theme);
-  decor.children.forEach(o => { if(!o.userData.shaped) o.position.y += height(o.position.x); });
-  // peaks around and behind the castle
-  [[20,-7,9],[21,11,8],[26,2,15]].forEach(([x,z,w]) => prop(decor,'mountain_A', x, height(x)-0.4, z, w, x, LOOK[theme].tint));
+  decor.children.forEach(o => { if(!o.userData.shaped) o.position.y += height(o.position.x,o.position.z); });
 }
 function buildFlat(theme){
   if(decor) scene.remove(decor);
@@ -1063,27 +1080,13 @@ function buildFlat(theme){
   scene.background = new THREE.Color(c.sky);
   land(c);
   // dark rim so the path reads clearly
-  const rim = new THREE.Color(c.path).multiplyScalar(0.88).getHex();
-  SEGS.forEach(({a,b}) => draped(rim,(a[0]+b[0])/2,0.012,(a[1]+b[1])/2,
-    Math.abs(b[0]-a[0])+2.2, 0.03, Math.abs(b[1]-a[1])+2.2));
+  const rim = new THREE.Color(c.path).multiplyScalar(0.82).getHex();
+  ribbon(rim, 1.15, 0.09);
+  ribbon(c.path, 0.95, 0.13);
   decor.children.forEach(m => m.castShadow = false);
   scenery(c);
-  // boulders along each cliff, leaving the path and tower spots clear
-  HILLS.forEach(([a,b],n) => { for(let z=-22; z<=22; z+=1.25){
-    const x = (a+b)/2 + Math.sin(z*7+n)*0.35;
-    if(nearPath(x,z,2.1) || SLOTS.some(p => Math.hypot(x-p[0], z-p[1]) < 1.9)) continue;
-    const k = 1.1 + Math.abs(Math.sin(z*3+n))*1.2;
-    prop(decor, n%2 ? 'rock_single_A' : 'rock_single_C', x, -k*0.25, z, k, z, c.tint);
-  }});
-  SEGS.forEach(({a,b},i) => draped(c.path,(a[0]+b[0])/2,0.03+i*0.0015,(a[1]+b[1])/2,
-    Math.abs(b[0]-a[0])+1.8, 0.06, Math.abs(b[1]-a[1])+1.8));
-  // steps where the path climbs
-  SEGS.forEach(({a,b}) => { if(a[1] !== b[1]) return;
-    HILLS.forEach(([from,to]) => { for(let x=from+0.35; x<to; x+=0.6) if(x > Math.min(a[0],b[0]) && x < Math.max(a[0],b[0]))
-      part(decor,"box",new THREE.Color(c.path).multiplyScalar(0.7).getHex(),[x,0.12,a[1]],[0.24,0.34,1.8]); });
-  });
   SLOTS.forEach(([x,z]) => {
-    part(decor,'cyl',0x8d8f9e,[x,0.12,z],[1,0.24,1]);
+    part(decor,'cyl',0x8d8f9e,[x,-0.4,z],[1,1.3,1]);        // deep foundation hides the slope
     part(decor,'cyl',0xc9c4b4,[x,0.27,z],[0.75,0.1,0.75]);
   });
   // seeded, so each region's scenery stays put between visits
@@ -1091,7 +1094,7 @@ function buildFlat(theme){
   const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647;
   for(let i = 0, placed = 0; i < 600 && placed < 55; i++){
     const x = rnd()*30-15, z = rnd()*20-10, k = 0.7+rnd()*0.7;
-    if(nearPath(x,z,2) || SLOTS.some(p => Math.hypot(x-p[0], z-p[1]) < 2.7) || (x > 11 && Math.abs(z-3) < 3.5)) continue;
+    if(nearPath(x,z,2) || SLOTS.some(p => Math.hypot(x-p[0], z-p[1]) < 2.7) || radius(x,z) < 0.32) continue;
     placed++;
     if(RIGS.tree_single_A){
       const rock = placed % 5 === 0, name = rock ? (placed % 2 ? 'rock_single_A' : 'rock_single_C') : (placed % 3 ? 'tree_single_A' : 'tree_single_B');
@@ -1109,8 +1112,8 @@ function buildFlat(theme){
   }
   noOutline(decor);                       // done before the castle is added, so it keeps its outline
   // mountains along the far edge
-  for(let x=-12;x<=12;x+=6) prop(decor,'mountain_A',x,-0.4,-13.5,6.5,x,c.tint);
-  if(prop(decor,'building_castle_blue',14,0,3,4.2,-Math.PI/2)) return;
+  for(let x=-12;x<=12;x+=6) prop(decor,'mountain_A',x,-0.4,-17,6.5,x,c.tint);
+  if(prop(decor,'building_castle_blue',0,0,0,4,0)) return;
   // castle: keep, gate, corner towers with battlements and flags
   const stone = 0xd8d2c4, roof = 0xc94a4a, [cx,cz] = [13.6, 3];
   part(decor,'box',stone,[cx,1.2,cz],[2.2,2.4,3.4]);
@@ -1238,7 +1241,7 @@ function fortify(g, type, level, top){
 
 function towerModel(type, x, z, level=0){
   const g = group(x,z), head = new THREE.Group(); g.add(head);
-  g.position.y = height(x);
+  g.position.y = height(x,z);
   if(type === 'archer'){
     [[-.45,-.45],[.45,-.45],[-.45,.45],[.45,.45]].forEach(([a,b]) => part(g,'box',0x7a5230,[a,0.95,b],[0.18,1.4,0.18]));
     part(g,'box',0x9a6a3a,[0,1.7,0],[1.4,0.2,1.4]);
@@ -1341,7 +1344,7 @@ function initScene(){
   document.getElementById('canvas-wrap').appendChild(renderer.domElement);
   if(THREE.OutlineEffect) outline = new THREE.OutlineEffect(renderer, { defaultThickness:0.0035, defaultColor:[0.11,0.07,0.16] });
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(24, 1, 0.1, 400);
+  camera = new THREE.PerspectiveCamera(24, 1, 8, 400);
   scene.add(new THREE.HemisphereLight(0xffffff, 0x8a9a80, 0.72));
   const sun = new THREE.DirectionalLight(0xfff0d0, 0.38); sun.position.set(-6,24,6); sun.castShadow = true;
   Object.assign(sun.shadow.camera, {left:-20, right:20, top:20, bottom:-20});
@@ -1356,11 +1359,11 @@ function resize(){
   camera.aspect = innerWidth/innerHeight;
   if(camera.aspect < 1){
     // portrait: look along the field so it runs up the screen, castle at the top
-    const d = Math.max(1, 0.63/camera.aspect);
-    camera.position.set(-53*d, 58*d, 0); camera.lookAt(0.8,3.4,0);
+    const d = Math.max(1, 0.74/camera.aspect);
+    camera.position.set(-48*d, 60*d, 0); camera.lookAt(0,2,0);
   } else {
     const d = Math.max(1, 1.7/camera.aspect);
-    camera.position.set(-12*d, 39*d, 50*d); camera.lookAt(1,3.6,-1);
+    camera.position.set(0, 55*d, 30*d); camera.lookAt(0,1.2,0);
   }
   camera.updateProjectionMatrix();
   if(mapCamera){ mapCamera.aspect = camera.aspect; mapCamera.updateProjectionMatrix(); }
@@ -1417,7 +1420,7 @@ function onTap(e){
   const ray = new THREE.Raycaster();
   ray.setFromCamera({ x:e.clientX/innerWidth*2-1, y:1-e.clientY/innerHeight*2 }, camera);
   const p = new THREE.Vector3();
-  const slot = SLOTS.findIndex(([x,z]) => ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0), -height(x)-0.5), p) && Math.hypot(p.x-x, p.z-z) < 1.6);
+  const slot = SLOTS.findIndex(([x,z]) => ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0), -height(x,z)-0.5), p) && Math.hypot(p.x-x, p.z-z) < 1.6);
   const t = state.towers.find(t => t.slot === slot);
   if(t) return selectTower(t);
   selectTower(null);
@@ -1562,7 +1565,7 @@ function impact(e){
 }
 function powerUp(x, z){
   const m = new THREE.Mesh(new THREE.CylinderGeometry(1.3,1.3,8,20,1,true), new THREE.MeshBasicMaterial({color:0xffe27a, transparent:true, opacity:0.55, side:THREE.DoubleSide, depthWrite:false}));
-  m.material.userData.outlineParameters = {visible:false}; m.position.set(x,height(x)+4,z); scene.add(m);
+  m.material.userData.outlineParameters = {visible:false}; m.position.set(x,height(x,z)+4,z); scene.add(m);
   let t = 0.9;
   fx.push({ obj:m, step:dt => { t -= dt; m.scale.set(0.4+t*0.7, 1.4-t*0.5, 0.4+t*0.7); m.material.opacity = Math.max(0, t*0.6); return t > 0; }});
 }
@@ -1585,13 +1588,13 @@ function stickArrow(arrow, target){
     scene.updateMatrixWorld(); target.mesh.attach(arrow); stuck.push(arrow);
     linger(arrow, 3);
   } else {                                                // target already gone: into the ground
-    arrow.position.liftY(0.35); arrow.rotation.set(0, arrow.rotation.y, 0); arrow.lookAt(arrow.position.x, height(arrow.position.x)-0.6, arrow.position.z+0.7);
+    arrow.position.liftY(0.35); arrow.rotation.set(0, arrow.rotation.y, 0); arrow.lookAt(arrow.position.x, height(arrow.position.x,arrow.position.z)-0.6, arrow.position.z+0.7);
     linger(arrow, 3);
   }
 }
 function groundMark(pos, color, radius, life, opacity){
   const m = new THREE.Mesh(geo.disc || (geo.disc = new THREE.CircleGeometry(1, 20)), new THREE.MeshBasicMaterial({color, depthWrite:false}));
-  m.rotation.x = -Math.PI/2; m.position.set(pos.x, height(pos.x) + 0.09 + Math.random()*0.01, pos.z); m.scale.setScalar(radius); scene.add(m);
+  m.rotation.x = -Math.PI/2; m.position.set(pos.x, height(pos.x,pos.z) + 0.09 + Math.random()*0.01, pos.z); m.scale.setScalar(radius); scene.add(m);
   linger(m, life, opacity);
 }
 // colour the enemy by what hit it: blue = frozen (slowed), purple = magic, dark = scorched
@@ -1620,7 +1623,7 @@ function fire(t, s, target){
   u.kick = 1;
   if(u.shoot){ u.aim = Math.atan2(p.x-t.x, p.z-t.z); u.shoot(); }
   const color = SHOT[d.kind][t.level];
-  const from = new THREE.Vector3(t.x, (u.top + {orb:1.6, arrow:0.9, ball:0.4, frost:1.5}[d.kind]) * t.parts[0].scale.y + height(t.x), t.z), to = p.clone().liftY(target.size*2.3);
+  const from = new THREE.Vector3(t.x, (u.top + {orb:1.6, arrow:0.9, ball:0.4, frost:1.5}[d.kind]) * t.parts[0].scale.y + height(t.x,t.z), t.z), to = p.clone().liftY(target.size*2.3);
   const shot = shotModel(d.kind, t.level, from);
   if(d.kind === 'ball') burst(from, 0xffa040, 4);
   const total = d.kind === 'ball' ? 0.35 : 0.18, arc = d.kind === 'ball' ? 2 : 0.4;
@@ -1695,7 +1698,7 @@ function update(real){
   }
   for(const e of [...state.enemies]){
     e.slowT -= dt;
-    e.dist += e.speed * state.currentLevel.speedMul * 1.6 * (e.slowT > 0 ? e.slowF : 1) * dt;
+    e.dist += e.speed * state.currentLevel.speedMul * 1.6 * (PATH_LEN/52) * (e.slowT > 0 ? e.slowF : 1) * dt;
     position(e, dt);
     showStatus(e, dt);
     setHealth(e);
@@ -1743,7 +1746,7 @@ tpUpgrade.onclick = () => {
   scene.remove(t.parts[0]);
   t.parts = [towerModel(t.type, t.x, t.z, t.level)];
   t.parts[0].userData.aim = aim;
-  powerUp(t.x, t.z); burst({x:t.x,y:height(t.x)+2.5,z:t.z}, 0xffd166, 24, 0.2); toast(`⭐ ${TIERS[t.type][t.level]}!`); updateHUD(); renderPanel();
+  powerUp(t.x, t.z); burst({x:t.x,y:height(t.x,t.z)+2.5,z:t.z}, 0xffd166, 24, 0.2); toast(`⭐ ${TIERS[t.type][t.level]}!`); updateHUD(); renderPanel();
 };
 tpSell.onclick = () => {
   const t = state.selectedTower;
