@@ -951,22 +951,37 @@ function closePrompt(){
 /* ============================================================
    BATTLE ENGINE
    ============================================================ */
-// one mountain: the road winds 1.4 turns up it. r is the "distance from the summit" (1 = foot)
-const radius = (x,z) => Math.hypot(x/14, z/10);
-const PATH = Array.from({length:61}, (_,i) => { const k = i/60, a = Math.PI + k*Math.PI*2.8, r = 1.04 - k*0.79;
-  return [Math.cos(a)*r*14, Math.sin(a)*r*10]; });
-const SEGS = PATH.slice(1).map((p,i)=>({ a:PATH[i], b:p, len:Math.hypot(p[0]-PATH[i][0], p[1]-PATH[i][1]) }));
-const PATH_LEN = SEGS.reduce((s,g)=>s+g.len, 0);
-// 12 tower spots beside the road, spread out as evenly as possible
-const SLOTS = (() => {
-  const near = (x,z) => Math.min(...SEGS.map(({a,b}) => { const dx=b[0]-a[0], dz=b[1]-a[1], k=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz))); return Math.hypot(x-a[0]-dx*k, z-a[1]-dz*k); }));
+// each region has its own road. The castle stands on a hill where the road ends.
+const spiral = Array.from({length:61}, (_,i) => { const k = i/60, a = Math.PI + k*Math.PI*2.8, r = 1.04 - k*0.79; return [Math.cos(a)*r*14, Math.sin(a)*r*10]; });
+// round off the corners of a few points into a flowing curve
+const curve = pts => pts.slice(1).flatMap((p2,i) => {
+  const p1 = pts[i], p0 = pts[i-1] || p1, p3 = pts[i+2] || p2;
+  return Array.from({length:10}, (_,j) => { const t = j/10;
+    return [0,1].map(n => 0.5*(2*p1[n] + (p2[n]-p0[n])*t + (2*p0[n]-5*p1[n]+4*p2[n]-p3[n])*t*t + (3*p1[n]-p0[n]-3*p2[n]+p3[n])*t*t*t)); });
+}).concat([pts[pts.length-1]]);
+const ROUTES = {
+  village: { peak:3.5, castle:[11,0],  path:curve([[-14,6],[-8,6],[-5,-5],[0,-6],[3,4],[7,6],[11,0]]) },          // gentle winding lane
+  mountain:{ peak:5.8, castle:[0,0],   path:spiral },                                                              // spiral up the peak
+  bridge:  { peak:4.2, castle:[11,1],  path:[[-14,-8],[-7,-8],[-7,8],[-1,8],[-1,-8],[5,-8],[5,6],[11,1]] },        // sharp switchbacks
+  ice:     { peak:4.8, castle:[11,5],  path:curve([[-14,-7],[-3,-8],[8,-7],[10,-2],[1,0],[-9,1],[-9,7],[0,8],[11,5]]) },  // long sliding S
+  dragon:  { peak:6.5, castle:[-1,-1], path:[[-14,9],[12,9],[12,-9],[-9,-9],[-9,4],[6,4],[6,-2],[2,-1]] }          // square maze to the lair
+};
+let PATH, SEGS, PATH_LEN, SLOTS, ROUTE;
+function nearRoad(x,z){
+  return Math.min(...SEGS.map(({a,b}) => { const dx=b[0]-a[0], dz=b[1]-a[1], k=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz))); return Math.hypot(x-a[0]-dx*k, z-a[1]-dz*k); }));
+}
+const fromCastle = (x,z) => Math.hypot(x-ROUTE.castle[0], z-ROUTE.castle[1]);
+function setRoute(theme){
+  ROUTE = ROUTES[theme]; PATH = ROUTE.path;
+  SEGS = PATH.slice(1).map((p,i)=>({ a:PATH[i], b:p, len:Math.hypot(p[0]-PATH[i][0], p[1]-PATH[i][1]) }));
+  PATH_LEN = SEGS.reduce((s,g)=>s+g.len, 0);
+  // 12 tower spots beside the road, spread out as evenly as possible
   const spots = [];
-  for(let x=-14; x<=14; x+=0.5) for(let z=-10; z<=10; z+=0.5){ const d = near(x,z), r = radius(x,z); if(d >= 2 && d <= 2.7 && r > 0.36 && r < 1.15) spots.push([x,z]); }
-  const picked = [spots.reduce((a,b) => radius(...b) < radius(...a) ? b : a)];
-  const gap = p => Math.min(...picked.map(q => Math.hypot(p[0]-q[0], p[1]-q[1])));
-  while(picked.length < 12) picked.push(spots.reduce((a,b) => gap(b) > gap(a) ? b : a));
-  return picked;
-})();
+  for(let x=-14; x<=14; x+=0.5) for(let z=-10; z<=10; z+=0.5){ const d = nearRoad(x,z); if(d >= 2 && d <= 2.7 && fromCastle(x,z) > 3.8) spots.push([x,z]); }
+  SLOTS = [spots.reduce((a,b) => fromCastle(...b) < fromCastle(...a) ? b : a)];
+  const gap = p => Math.min(...SLOTS.map(q => Math.hypot(p[0]-q[0], p[1]-q[1])));
+  while(SLOTS.length < 12) SLOTS.push(spots.reduce((a,b) => gap(b) > gap(a) ? b : a));
+}
 
 let outline, scene, camera, renderer, slotMeshes = [], fx = [], lastAnswer = 0;
 const geo = {}, mats = {};
@@ -1040,10 +1055,9 @@ function noOutline(root){
     o.material.userData.outlineParameters = {visible:false};
   });
 }
-const PEAK = 5.8;
 function height(x,z){
-  const k = Math.max(0, Math.min(1, (1.08 - radius(x,z))/0.78));
-  return PEAK * k*k*(1.6 - 0.6*k);
+  const k = Math.max(0, Math.min(1, (1.08 - Math.hypot((x-ROUTE.castle[0])/14, (z-ROUTE.castle[1])/10))/0.78));
+  return ROUTE.peak * k*k*(1.6 - 0.6*k);
 }
 THREE.Vector3.prototype.liftY = function(dy){ this.y = height(this.x, this.z) + dy; return this; };
 // the road as a ribbon laid on the mountain
@@ -1063,7 +1077,7 @@ function land(c){
   const g = new THREE.PlaneGeometry(180, 140, 260, 200); g.rotateX(-Math.PI/2);
   const p = g.attributes.position, colors = [], grass = new THREE.Color(c.grass), rock = new THREE.Color(c.rock);
   for(let i=0;i<p.count;i++){
-    const x = p.getX(i), z = p.getZ(i), h = height(x,z), col = grass.clone().lerp(rock, Math.max(0, Math.min(0.9, (h/PEAK - 0.2)*1.3)));
+    const x = p.getX(i), z = p.getZ(i), h = height(x,z), col = grass.clone().lerp(rock, Math.max(0, Math.min(0.9, (h/ROUTE.peak - 0.2)*1.3)));
     if(h > 0.2) col.multiplyScalar(Math.floor(h/1.15) % 2 ? 0.84 : 1);      // contour bands show the height
     p.setY(i, h); colors.push(col.r, col.g, col.b);
   }
@@ -1071,6 +1085,7 @@ function land(c){
   const m = new THREE.Mesh(g, toon({vertexColors:true})); m.receiveShadow = true; m.userData.shaped = true; decor.add(m);
 }
 function buildField(theme){
+  setRoute(theme);
   buildFlat(theme);
   decor.children.forEach(o => { if(!o.userData.shaped) o.position.y += height(o.position.x,o.position.z); });
 }
@@ -1094,7 +1109,7 @@ function buildFlat(theme){
   const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647;
   for(let i = 0, placed = 0; i < 600 && placed < 55; i++){
     const x = rnd()*30-15, z = rnd()*20-10, k = 0.7+rnd()*0.7;
-    if(nearPath(x,z,2) || SLOTS.some(p => Math.hypot(x-p[0], z-p[1]) < 2.7) || radius(x,z) < 0.32) continue;
+    if(nearPath(x,z,2) || SLOTS.some(p => Math.hypot(x-p[0], z-p[1]) < 2.7) || fromCastle(x,z) < 4) continue;
     placed++;
     if(RIGS.tree_single_A){
       const rock = placed % 5 === 0, name = rock ? (placed % 2 ? 'rock_single_A' : 'rock_single_C') : (placed % 3 ? 'tree_single_A' : 'tree_single_B');
@@ -1113,7 +1128,7 @@ function buildFlat(theme){
   noOutline(decor);                       // done before the castle is added, so it keeps its outline
   // mountains along the far edge
   for(let x=-12;x<=12;x+=6) prop(decor,'mountain_A',x,-0.4,-17,6.5,x,c.tint);
-  if(prop(decor,'building_castle_blue',0,0,0,4,0)) return;
+  if(prop(decor,'building_castle_blue',ROUTE.castle[0],0,ROUTE.castle[1],4,0)) return;
   // castle: keep, gate, corner towers with battlements and flags
   const stone = 0xd8d2c4, roof = 0xc94a4a, [cx,cz] = [13.6, 3];
   part(decor,'box',stone,[cx,1.2,cz],[2.2,2.4,3.4]);
