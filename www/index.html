@@ -143,6 +143,7 @@
   .lp-actions .lp-start{ background:linear-gradient(90deg, var(--accent), var(--gold)); border-color:var(--gold); color:#0b1026; }
   .lp-actions .lp-back{ background:#232b55; border-color:#3a4480; color:var(--text); }
 
+  body.on-map .fxpop,
   body.on-map .dmg,
   body.on-map .topbar,
   body.on-map .wavebar,
@@ -296,6 +297,17 @@
   .tl-row .tl-info{font-size:.72rem; color:#aab3e0;}
   .tl-row .tl-lvl{color:var(--gold); font-weight:800; font-size:.85rem;}
   .tl-empty{text-align:center; color:#aab3e0; font-size:.85rem; padding:16px;}
+  .fxpop{position:fixed; pointer-events:none; z-index:19;}
+  .star{width:90px; height:90px; translate:-50% -50%; background:#fff3a8;
+    clip-path:polygon(50% 0,58% 35%,85% 15%,65% 42%,100% 50%,65% 58%,85% 85%,58% 65%,50% 100%,42% 65%,15% 85%,35% 58%,0 50%,35% 42%,15% 15%,42% 35%);
+    animation:starPop .26s ease-out forwards;}
+  @keyframes starPop{from{scale:.3; opacity:.9;} to{scale:1.1; opacity:0;}}
+  .banner{left:0; right:0; top:26%; text-align:center; padding:10px; font-size:clamp(1.6rem,8vw,3rem); font-weight:900; font-style:italic; color:#fff;
+    background:repeating-linear-gradient(-8deg,#7c5cffee 0 14px,#6a48eeee 14px 28px); text-shadow:3px 3px 0 #1c1230; border-block:4px solid #1c1230;
+    animation:slide 1.4s ease forwards;}
+  .banner.boss{background:repeating-linear-gradient(-8deg,#e8404fee 0 14px,#c92f40ee 14px 28px);}
+  @keyframes slide{0%{translate:-100%;} 15%,80%{translate:0;} 100%{translate:100%; opacity:0;}}
+  @media (prefers-reduced-motion:reduce){.banner{animation:none;}}
   .dmg{
     position:fixed; font-weight:900; font-size:1.1rem; z-index:18;
     pointer-events:none; animation:dmgFloat .8s ease-out forwards;
@@ -439,6 +451,7 @@
 <script src="three.min.js"></script>
 <script src="GLTFLoader.js"></script>
 <script src="SkeletonUtils.js"></script>
+<script src="OutlineEffect.js"></script>
 <script src="models.js"></script>
 <script src="sound.js"></script>
 <script>
@@ -652,7 +665,7 @@ function renderMap(dt){
     pin.el.style.left = (v.x+1)/2*innerWidth + 'px';
     pin.el.style.top = (1-v.y)/2*innerHeight + 'px';
   }
-  renderer.render(mapScene, mapCamera);
+  (outline || renderer).render(mapScene, mapCamera);
 }
 function focusRegion(p){
   mapFocus = p;
@@ -916,6 +929,7 @@ function answerPrompt(choice, btn, e){
     btn.classList.add('correct');
     const bonus = 8 + Math.min(state.streak, 5)*2;
     state.gold += bonus; state.streak++;
+    if(state.streak % 3 === 0) popup('banner', `${state.streak} IN A ROW!`, undefined, undefined, 1400);
     state.enemies.forEach(e => { if(e.shields) e.shields--; });
     promptFb.textContent = `✅ Correct! +${bonus}🪙`;
     promptFb.className = 'prompt-fb good';
@@ -942,7 +956,7 @@ const SLOTS = [[-10,-3],[-9,-8.5],[-3,-3],[-3,1],[-9,2],[-1,7],[5,1],[-1,-6],[5,
 const SEGS = PATH.slice(1).map((p,i)=>({ a:PATH[i], b:p, len:Math.hypot(p[0]-PATH[i][0], p[1]-PATH[i][1]) }));
 const PATH_LEN = SEGS.reduce((s,g)=>s+g.len, 0);
 
-let scene, camera, renderer, slotMeshes = [], fx = [], lastAnswer = 0;
+let outline, scene, camera, renderer, slotMeshes = [], fx = [], lastAnswer = 0;
 const geo = {}, mats = {};
 const LOOK = {
   village: { grass:0x7cbf4f, path:0xd9b77a, leaf:0x3f8f46, rock:0x9a9c94, sky:0x9fd3ff, tree:'round' },
@@ -957,7 +971,13 @@ const UNIT = {
   cyl:() => new THREE.CylinderGeometry(1,1,1,8), taper:() => new THREE.CylinderGeometry(0.75,1,1,8),
   cone:() => new THREE.ConeGeometry(1,1,7), gem:() => new THREE.OctahedronGeometry(1), rock:() => new THREE.DodecahedronGeometry(1)
 };
-function mat(color){ return mats[color] || (mats[color] = new THREE.MeshPhongMaterial({color, flatShading:true, shininess:6})); }
+let toonRamp;
+function toon(options){
+  if(!toonRamp){ toonRamp = new THREE.DataTexture(new Uint8Array([140,140,140, 205,205,205, 255,255,255]), 3, 1, THREE.RGBFormat);
+    toonRamp.minFilter = toonRamp.magFilter = THREE.NearestFilter; toonRamp.generateMipmaps = false; toonRamp.needsUpdate = true; }
+  return new THREE.MeshToonMaterial({ gradientMap:toonRamp, ...options });
+}
+function mat(color){ return mats[color] || (mats[color] = toon({color})); }
 // part(parent, shape, colour, [position], [scale])
 function part(parent, shape, color, p, sc){
   const m = new THREE.Mesh(geo[shape] || (geo[shape] = UNIT[shape]()), mat(color));
@@ -1075,7 +1095,7 @@ function makeRig(name, tint=0xffffff, hide){
     if(hide && hide.test(o.name)) o.visible = false;
     if(!o.isMesh) return;
     if(o.material.map) o.material.map.encoding = THREE.LinearEncoding;
-    o.material = new THREE.MeshLambertMaterial({ map:o.material.map, color:tint, skinning:!!o.isSkinnedMesh });
+    o.material = toon({ map:o.material.map, color:tint, skinning:!!o.isSkinnedMesh });
     o.castShadow = true; o.frustumCulled = false;
   });
   const mixer = new THREE.AnimationMixer(obj);
@@ -1092,7 +1112,7 @@ function prop(parent, name, x, y, z, width, turn=0, tint=0xffffff){
   o.traverse(m => {
     if(!m.isMesh) return;
     const map = m.material.map; if(map) map.encoding = THREE.LinearEncoding;
-    m.material = propMats[name+tint] || (propMats[name+tint] = new THREE.MeshLambertMaterial({map, color:tint, emissive:tint === 0xb8e0ff ? 0x55707c : 0x000000}));
+    m.material = propMats[name+tint] || (propMats[name+tint] = toon({map, color:tint, emissive:tint === 0xb8e0ff ? 0x55707c : 0x000000}));
     m.castShadow = m.receiveShadow = true;
   });
   o.scale.setScalar(k); o.rotation.y = turn; o.position.set(x, y - box.min.y*k, z); parent.add(o);
@@ -1137,6 +1157,10 @@ function shotModel(kind, level, from){
   const tip = part(g,'gem',c,[0,0,0.48],[0.11+level*0.04,0.11+level*0.04,0.22+level*0.05]);
   if(level === 2) glow(tip, c);
   [-0.09,0.09].forEach(x => part(g,'box',CLOTH[level],[x,0,-0.38],[0.12,0.03,0.22]));
+  // speed line behind the arrow
+  const line = part(g,'box',CLOTH[level],[0,0,-1.3],[0.05,0.05,1.8]);
+  line.material = mats.line || (mats.line = new THREE.MeshBasicMaterial({color:0xffffff, transparent:true, opacity:0.7}));
+  line.material.userData.outlineParameters = {visible:false}; line.castShadow = false; line.name = 'speedline';
   g.scale.setScalar(1.6);
   return g;
 }
@@ -1262,6 +1286,7 @@ function initScene(){
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   document.getElementById('canvas-wrap').appendChild(renderer.domElement);
+  if(THREE.OutlineEffect) outline = new THREE.OutlineEffect(renderer, { defaultThickness:0.0035, defaultColor:[0.11,0.07,0.16] });
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(24, 1, 0.1, 400);
   scene.add(new THREE.HemisphereLight(0xffffff, 0x8a9a80, 0.72));
@@ -1356,6 +1381,7 @@ function startWave(){
   if(L.hasBoss && state.waveIndex === state.totalWaves-1) state.waveQueue.push(L.bossPool[rand(0, L.bossPool.length-1)]);
   state.waveTotal = state.waveQueue.length;
   state.spawnCooldown = 0;
+  if(state.waveQueue.some(t => ENEMY[t].boss)) popup('banner boss', 'BOSS INCOMING!', undefined, undefined, 1400);
   toast(`🌊 Wave ${state.waveIndex+1}`);
   updateHUD();
 }
@@ -1439,7 +1465,7 @@ function showDamage(e, amount){
   n.style.left = (v.x+1)/2*innerWidth + (Math.random()*24-12) + 'px';
   n.style.top = (1-v.y)/2*innerHeight + 'px';
   n.style.color = e.shields > 0 ? '#8fd8ff' : amount >= 20 ? '#ffd166' : '#fff';
-  if(amount >= 20) n.style.fontSize = '1.5rem';
+  if(amount >= 20){ n.style.fontSize = '1.6rem'; impact(e); }
   n.onanimationend = () => n.remove();
   document.body.appendChild(n);
 }
@@ -1454,6 +1480,27 @@ function hurt(e, dmg){
     removeEnemy(e); updateHUD();
   }
 }
+/* ---------- anime effects (small and gentle: no full-screen flashing) ---------- */
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function popup(cls, text, x, y, ms){
+  const n = document.createElement('div'); n.className = 'fxpop ' + cls; n.textContent = text;
+  if(x !== undefined){ n.style.left = x+'px'; n.style.top = y+'px'; }
+  document.body.appendChild(n); setTimeout(() => n.remove(), ms);
+}
+let lastStar = 0;
+function impact(e){
+  if(calm || performance.now()-lastStar < 350) return;
+  lastStar = performance.now();
+  const v = e.mesh.position.clone().setY(e.size*3).project(camera);
+  popup('star', '', (v.x+1)/2*innerWidth, (1-v.y)/2*innerHeight, 260);
+}
+function powerUp(x, z){
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(1.3,1.3,8,20,1,true), new THREE.MeshBasicMaterial({color:0xffe27a, transparent:true, opacity:0.55, side:THREE.DoubleSide, depthWrite:false}));
+  m.material.userData.outlineParameters = {visible:false}; m.position.set(x,4,z); scene.add(m);
+  let t = 0.9;
+  fx.push({ obj:m, step:dt => { t -= dt; m.scale.set(0.4+t*0.7, 1.4-t*0.5, 0.4+t*0.7); m.material.opacity = Math.max(0, t*0.6); return t > 0; }});
+}
+
 /* ---------- hit effects ---------- */
 function detach(obj){ if(obj && obj.parent) obj.parent.remove(obj); }
 // keep obj for a while, then fade it out over the last second
@@ -1463,6 +1510,7 @@ function linger(obj, life, opacity=1){
   fx.push({ obj, step:dt => { life -= dt; if(life < 1) parts.forEach(o => o.material.opacity = opacity*Math.max(0, life)); return life > 0; }});
 }
 function stickArrow(arrow, target){
+  detach(arrow.getObjectByName('speedline'));
   if(state.enemies.includes(target)){
     arrow.position.x += Math.random()*0.3-0.15; arrow.position.y -= Math.random()*target.size;
     arrow.translateZ(-0.25 - target.size*1.2);                // only the tip goes in
@@ -1630,7 +1678,7 @@ tpUpgrade.onclick = () => {
   scene.remove(t.parts[0]);
   t.parts = [towerModel(t.type, t.x, t.z, t.level)];
   t.parts[0].userData.aim = aim;
-  burst({x:t.x,y:2.5,z:t.z}, 0xffd166, 24, 0.2); toast(`⭐ ${TIERS[t.type][t.level]}!`); updateHUD(); renderPanel();
+  powerUp(t.x, t.z); burst({x:t.x,y:2.5,z:t.z}, 0xffd166, 24, 0.2); toast(`⭐ ${TIERS[t.type][t.level]}!`); updateHUD(); renderPanel();
 };
 tpSell.onclick = () => {
   const t = state.selectedTower;
@@ -1649,7 +1697,7 @@ function loop(now){
   update(Math.min(0.05, Math.max(0, (now-lastFrame)/1000)));
   lastFrame = now;
   if(document.body.classList.contains('on-map')) renderMap(Math.min(0.05, Math.max(0, (now-(loop.prev||now))/1000)));
-  else renderer.render(scene, camera);
+  else (outline || renderer).render(scene, camera);
   loop.prev = now;
   requestAnimationFrame(loop);
 }
