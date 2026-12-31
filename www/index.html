@@ -1396,11 +1396,26 @@ function startWave(){
   toast(`🌊 Wave ${state.waveIndex+1}`);
   updateHUD();
 }
+// flat sprites: always face the screen, so the frame and the fill stay lined up
+function healthBar(){
+  const sprite = (color, w, h, order) => {
+    const m = new THREE.Sprite(new THREE.SpriteMaterial({color, depthTest:false}));
+    m.scale.set(w, h, 1); m.renderOrder = order; return m;
+  };
+  const g = new THREE.Group(), fill = sprite(0x3ddc97, 1.2, 0.14, 11);
+  g.add(sprite(0x1c1230, 1.32, 0.26, 10), fill); g.userData.fill = fill; scene.add(g);
+  return g;
+}
+function setHealth(e){
+  const fill = e.bar.userData.fill, k = Math.max(0.01, e.hp/e.maxHp);
+  fill.scale.x = 1.2*k; fill.center.x = 0.5/k;          // keeps the left edge fixed as it shrinks
+  fill.material.color.set(e.shields ? 0x80d0ff : 0x3ddc97);
+}
 function spawn(type){
   const d = ENEMY[type], L = state.currentLevel;
   const hp = d.hp * L.hpMul * (1 + state.waveIndex*0.12);
   const m = enemyModel(d, type);
-  const bar = part(scene,'box',0x3ddc97,[0,0,0],[1,0.14,0.14]); bar.castShadow = false;
+  const bar = healthBar();
   state.enemies.push({ ...d, mesh:m, bar, hp, maxHp:hp, dist:0, slowT:0, slowF:1, healT:1, age:0, hit:0, shields:d.shields||0 });
 }
 function position(e, dt=0){
@@ -1643,8 +1658,7 @@ function update(real){
     e.dist += e.speed * state.currentLevel.speedMul * 1.6 * (e.slowT > 0 ? e.slowF : 1) * dt;
     position(e, dt);
     showStatus(e, dt);
-    e.bar.scale.set(1.2*e.hp/e.maxHp, 0.12, 0.12);
-    e.bar.material = mat(e.shields ? 0x80d0ff : 0x3ddc97);
+    setHealth(e);
     if(e.label === 'Healer' && (e.healT -= dt) <= 0){
       e.healT = 1;
       state.enemies.forEach(o => { if(o !== e && o.mesh.position.distanceTo(e.mesh.position) < 3) o.hp = Math.min(o.maxHp, o.hp + o.maxHp*0.08); });
