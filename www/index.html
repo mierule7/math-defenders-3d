@@ -1019,17 +1019,27 @@ function scenery(c){
   decor.traverse(o => { if(o.isMesh && (Math.abs(o.position.x) > 17 || Math.abs(o.position.z) > 13)) o.traverse(m => m.castShadow = false); });
 }
 
+const quiet = {};
+function noOutline(root){
+  root.traverse(o => {
+    if(!o.isMesh) return;
+    const m = o.material;
+    o.material = quiet[m.uuid] || (quiet[m.uuid] = m.clone());
+    o.material.userData.outlineParameters = {visible:false};
+  });
+}
 function buildField(theme){
   if(decor) scene.remove(decor);
   const c = LOOK[theme]; decor = group(); slotMeshes = [];
   scene.background = new THREE.Color(c.sky);
   part(decor,'box',c.grass,[0,-0.4,0],[180,0.8,140]);
   // dark rim so the path reads clearly
-  const rim = new THREE.Color(c.path).multiplyScalar(0.72).getHex();
-  SEGS.forEach(({a,b}) => part(decor,'box',rim,[(a[0]+b[0])/2,0.015,(a[1]+b[1])/2],
+  const rim = new THREE.Color(c.path).multiplyScalar(0.88).getHex();
+  SEGS.forEach(({a,b}) => part(decor,'box',rim,[(a[0]+b[0])/2,0.012,(a[1]+b[1])/2],
     [Math.abs(b[0]-a[0])+2.2, 0.03, Math.abs(b[1]-a[1])+2.2]));
+  decor.children.forEach(m => m.castShadow = false);
   scenery(c);
-  SEGS.forEach(({a,b}) => part(decor,'box',c.path,[(a[0]+b[0])/2,0.03,(a[1]+b[1])/2],
+  SEGS.forEach(({a,b},i) => part(decor,'box',c.path,[(a[0]+b[0])/2,0.03+i*0.0015,(a[1]+b[1])/2],
     [Math.abs(b[0]-a[0])+1.8, 0.06, Math.abs(b[1]-a[1])+1.8]));
   SLOTS.forEach(([x,z]) => {
     part(decor,'cyl',0x8d8f9e,[x,0.12,z],[1,0.24,1]);
@@ -1056,6 +1066,7 @@ function buildField(theme){
       part(decor,'ball',c.leaf,[x+0.3*k,1.55*k,z],[0.42*k,0.42*k,0.42*k]);
     }
   }
+  noOutline(decor);                       // done before the castle is added, so it keeps its outline
   // mountains along the far edge
   for(let x=-12;x<=12;x+=6) prop(decor,'mountain_A',x,-0.4,-13.5,6.5,x,c.tint);
   if(prop(decor,'building_castle_blue',14,0,3,4.2,-Math.PI/2)) return;
