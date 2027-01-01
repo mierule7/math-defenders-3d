@@ -959,12 +959,26 @@ const curve = pts => pts.slice(1).flatMap((p2,i) => {
   return Array.from({length:10}, (_,j) => { const t = j/10;
     return [0,1].map(n => 0.5*(2*p1[n] + (p2[n]-p0[n])*t + (2*p0[n]-5*p1[n]+4*p2[n]-p3[n])*t*t + (3*p1[n]-p0[n]-3*p2[n]+p3[n])*t*t*t)); });
 }).concat([pts[pts.length-1]]);
+// terraces stacked up the mountain: the road runs along each one and climbs through a gap in the cliff
+function terraces(rows, side, wiggle, rise){
+  rise *= 1.2;
+  const xs = rows === 3 ? [-11,-4,3] : [-12,-6.5,-1,4.5], gap = xs[1]-xs[0];
+  const pts = [[xs[0], -side*14]], steps = [];
+  xs.forEach((x,i) => {
+    const s = side * (i%2 ? -1 : 1);                       // direction of travel on this terrace
+    pts.push([x,-s*8], [x+wiggle,-s*3], [x-wiggle,s*3], [x,s*8]);
+    steps.push({ x:x+gap/2, z: i === rows-1 ? s*5.5 : s*8, rise });
+  });
+  const castle = [xs[rows-1]+gap/2+3.2, 0];
+  pts.push([castle[0]-1.5, side*(rows%2 ? 4.5 : -4.5)], castle);
+  return { castle, steps, path:curve(pts) };
+}
 const ROUTES = {
-  village: { peak:3.5, castle:[11,0],  path:curve([[-14,6],[-8,6],[-5,-5],[0,-6],[3,4],[7,6],[11,0]]) },          // gentle winding lane
-  mountain:{ peak:5.8, castle:[0,0],   path:spiral },                                                              // spiral up the peak
-  bridge:  { peak:4.2, castle:[11,1],  path:[[-14,-8],[-7,-8],[-7,8],[-1,8],[-1,-8],[5,-8],[5,6],[11,1]] },        // sharp switchbacks
-  ice:     { peak:4.8, castle:[11,5],  path:curve([[-14,-7],[-3,-8],[8,-7],[10,-2],[1,0],[-9,1],[-9,7],[0,8],[11,5]]) },  // long sliding S
-  dragon:  { peak:6.5, castle:[-1,-1], path:[[-14,9],[12,9],[12,-9],[-9,-9],[-9,4],[6,4],[6,-2],[2,-1]] }          // square maze to the lair
+  village: terraces(3,  1, 0,   1.7),
+  mountain:terraces(3, -1, 1.1, 2.4),
+  bridge:  terraces(4,  1, 0,   1.5),
+  ice:     terraces(3,  1, 1.5, 2.1),
+  dragon:  terraces(4, -1, 0.7, 2.0)
 };
 let PATH, SEGS, PATH_LEN, SLOTS, ROUTE;
 function nearRoad(x,z){
@@ -977,7 +991,7 @@ function setRoute(theme){
   PATH_LEN = SEGS.reduce((s,g)=>s+g.len, 0);
   // 12 tower spots beside the road, spread out as evenly as possible
   const spots = [];
-  for(let x=-14; x<=14; x+=0.5) for(let z=-10; z<=10; z+=0.5){ const d = nearRoad(x,z); if(d >= 2 && d <= 2.7 && fromCastle(x,z) > 3.8) spots.push([x,z]); }
+  for(let x=-14; x<=14; x+=0.5) for(let z=-10; z<=10; z+=0.5){ const d = nearRoad(x,z); if(d >= 1.85 && d <= 2.7 && fromCastle(x,z) > 3.6 && ROUTE.steps.every(st => Math.abs(x-st.x) > 0.95)) spots.push([x,z]); }
   SLOTS = [spots.reduce((a,b) => fromCastle(...b) < fromCastle(...a) ? b : a)];
   const gap = p => Math.min(...SLOTS.map(q => Math.hypot(p[0]-q[0], p[1]-q[1])));
   while(SLOTS.length < 12) SLOTS.push(spots.reduce((a,b) => gap(b) > gap(a) ? b : a));
@@ -1036,7 +1050,7 @@ function scenery(c){
     const x = rnd()*104-52, z = rnd()*60-30, k = 0.8+rnd()*0.8;
     const inField = Math.abs(x) < 16.5 && z > -16 && z < 12;
     const inLake = Math.hypot((x+27)/8.5,(z-9)/6.5) < 1 || Math.hypot((x-29)/9.5,(z+9)/6.5) < 1;
-    if(inField || inLake) continue;
+    if(inField || inLake || Math.abs(Math.abs(z)-14) < 3) continue;
     placed++;
     const rock = placed % 9 === 0;
     if(!prop(decor, rock ? 'rock_single_A' : placed % 2 ? 'tree_single_A' : 'tree_single_B', x, 0, z, (rock ? 1.4 : 1.9)*k, rnd()*6, c.tint))
@@ -1056,8 +1070,10 @@ function noOutline(root){
   });
 }
 function height(x,z){
-  const k = Math.max(0, Math.min(1, (1.08 - Math.hypot((x-ROUTE.castle[0])/14, (z-ROUTE.castle[1])/10))/0.78));
-  return ROUTE.peak * k*k*(1.6 - 0.6*k);
+  return ROUTE.steps.reduce((h,st) => {
+    const ramp = Math.abs(z-st.z) < 2.6, k = Math.max(0, Math.min(1, ramp ? (x-st.x+2)/4 : (x-st.x)/0.5 + 0.5));
+    return h + st.rise*k;
+  }, 0);
 }
 THREE.Vector3.prototype.liftY = function(dy){ this.y = height(this.x, this.z) + dy; return this; };
 // the road as a ribbon laid on the mountain
@@ -1074,20 +1090,45 @@ function ribbon(color, half, lift){
   const m = new THREE.Mesh(g, mat(color)); m.receiveShadow = true; m.userData.shaped = true; decor.add(m);
 }
 function land(c){
-  const g = new THREE.PlaneGeometry(180, 140, 260, 200); g.rotateX(-Math.PI/2);
+  const g = new THREE.PlaneGeometry(180, 140, 420, 140); g.rotateX(-Math.PI/2);
   const p = g.attributes.position, colors = [], grass = new THREE.Color(c.grass), rock = new THREE.Color(c.rock);
   for(let i=0;i<p.count;i++){
-    const x = p.getX(i), z = p.getZ(i), h = height(x,z), col = grass.clone().lerp(rock, Math.max(0, Math.min(0.9, (h/ROUTE.peak - 0.2)*1.3)));
-    if(h > 0.2) col.multiplyScalar(Math.floor(h/1.15) % 2 ? 0.84 : 1);      // contour bands show the height
+    const x = p.getX(i), z = p.getZ(i), h = height(x,z);
+    const steep = Math.min(1, Math.abs(height(x+0.35,z) - height(x-0.35,z))), col = grass.clone().lerp(rock, steep);
+    
     p.setY(i, h); colors.push(col.r, col.g, col.b);
   }
   g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3)); g.computeVertexNormals();
   const m = new THREE.Mesh(g, toon({vertexColors:true})); m.receiveShadow = true; m.userData.shaped = true; decor.add(m);
 }
+// stacked boulders along every cliff and down both sides of the gorge
+function cliffs(c){
+  const dark = new THREE.Color(c.rock).multiplyScalar(0.82).getHex(), first = decor.children.length;
+  const boulder = (x,y,z,w,h,n) => { const m = part(decor,'rock', n%2 ? c.rock : dark, [x,y,z], [w,h,w*0.95]); m.rotation.y = n*2.1; };
+  ROUTE.steps.forEach((st,j) => { for(let z=-13, n=j; z<=13; z+=0.85, n++){
+    if(Math.abs(z-st.z) < 2.9) continue;
+    const low = height(st.x-1, z);
+    const a = Math.abs(Math.sin(n*12.9)), b = Math.abs(Math.sin(n*7.3));
+    boulder(st.x + (a-0.5)*0.35, low + st.rise*(0.42+b*0.16), z, 0.55+a*0.35, st.rise*(0.55+b*0.25), n);
+    if(b > 0.55) boulder(st.x-0.45, low + 0.25, z+0.3, 0.3+a*0.25, 0.35+a*0.3, n+1);
+    if(a > 0.6) part(decor,'rock',new THREE.Color(c.grass).multiplyScalar(0.85).getHex(), [st.x+0.3, low+st.rise+0.08, z], [0.45,0.18,0.45]);
+  }});
+  [-1,1].forEach(side => { for(let x=-17, n=0; x<=20; x+=1.9, n++){
+    const z = side*(13.2 + Math.sin(n*3)*0.6), h = height(x, side*13);
+    boulder(x, h+0.5, z, 1.5, 1.7 + Math.abs(Math.sin(n*2))*1.3, n);
+    boulder(x+0.8, h+0.2, z+side*1.8, 1.9, 2.8, n+1);
+  }});
+  let seed = 11; const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647;
+  for(let i=0;i<140;i++){ const x = rnd()*28-14, z = rnd()*22-11;
+    if(nearRoad(x,z) > 1.5) part(decor,'gem', i%3 ? 0xffffff : 0xffe066, [x, height(x,z)+0.1, z], [0.09,0.09,0.09]);
+  }
+  decor.children.slice(first).forEach(m => { noOutline(m); m.castShadow = false; });
+}
 function buildField(theme){
   setRoute(theme);
   buildFlat(theme);
   decor.children.forEach(o => { if(!o.userData.shaped) o.position.y += height(o.position.x,o.position.z); });
+  cliffs(LOOK[theme]);
 }
 function buildFlat(theme){
   if(decor) scene.remove(decor);
@@ -1109,7 +1150,7 @@ function buildFlat(theme){
   const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647;
   for(let i = 0, placed = 0; i < 600 && placed < 55; i++){
     const x = rnd()*30-15, z = rnd()*20-10, k = 0.7+rnd()*0.7;
-    if(nearPath(x,z,2) || SLOTS.some(p => Math.hypot(x-p[0], z-p[1]) < 2.7) || fromCastle(x,z) < 4) continue;
+    if(nearPath(x,z,2) || SLOTS.some(p => Math.hypot(x-p[0], z-p[1]) < 2.7) || fromCastle(x,z) < 4 || ROUTE.steps.some(st => Math.abs(x-st.x) < 1.3)) continue;
     placed++;
     if(RIGS.tree_single_A){
       const rock = placed % 5 === 0, name = rock ? (placed % 2 ? 'rock_single_A' : 'rock_single_C') : (placed % 3 ? 'tree_single_A' : 'tree_single_B');
@@ -1374,11 +1415,11 @@ function resize(){
   camera.aspect = innerWidth/innerHeight;
   if(camera.aspect < 1){
     // portrait: look along the field so it runs up the screen, castle at the top
-    const d = Math.max(1, 0.74/camera.aspect);
-    camera.position.set(-48*d, 60*d, 0); camera.lookAt(0,2,0);
+    const d = Math.max(1, 0.86/camera.aspect);
+    camera.position.set(-50*d, 62*d, 22*d); camera.lookAt(0,2.2,0);
   } else {
     const d = Math.max(1, 1.7/camera.aspect);
-    camera.position.set(0, 55*d, 30*d); camera.lookAt(0,1.2,0);
+    camera.position.set(-27*d, 50*d, 43*d); camera.lookAt(2.2,2.5,-0.5);
   }
   camera.updateProjectionMatrix();
   if(mapCamera){ mapCamera.aspect = camera.aspect; mapCamera.updateProjectionMatrix(); }
