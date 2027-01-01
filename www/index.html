@@ -989,6 +989,10 @@ function setRoute(theme){
   ROUTE = ROUTES[theme]; PATH = ROUTE.path;
   SEGS = PATH.slice(1).map((p,i)=>({ a:PATH[i], b:p, len:Math.hypot(p[0]-PATH[i][0], p[1]-PATH[i][1]) }));
   PATH_LEN = SEGS.reduce((s,g)=>s+g.len, 0);
+  ROUTE.steps.forEach(st => {
+    const seg = SEGS.find(({a,b}) => (a[0]-st.x)*(b[0]-st.x) <= 0 && a[0] !== b[0]);
+    if(seg) st.z = seg.a[1] + (seg.b[1]-seg.a[1]) * (st.x-seg.a[0])/(seg.b[0]-seg.a[0]);
+  });
   // 12 tower spots beside the road, spread out as evenly as possible
   const spots = [];
   for(let x=-14; x<=14; x+=0.5) for(let z=-10; z<=10; z+=0.5){ const d = nearRoad(x,z); if(d >= 1.85 && d <= 2.7 && fromCastle(x,z) > 3.6 && ROUTE.steps.every(st => Math.abs(x-st.x) > 0.95)) spots.push([x,z]); }
@@ -1071,26 +1075,32 @@ function noOutline(root){
 }
 function height(x,z){
   return ROUTE.steps.reduce((h,st) => {
-    const ramp = Math.abs(z-st.z) < 2.6, k = Math.max(0, Math.min(1, ramp ? (x-st.x+2)/4 : (x-st.x)/0.5 + 0.5));
-    return h + st.rise*k;
+    const clamp = v => Math.max(0, Math.min(1, v));
+    const gentle = clamp((x-st.x+2)/4), cliff = clamp((x-st.x)/0.5 + 0.5), ramp = clamp((3.4 - Math.abs(z-st.z))/1.2);
+    return h + st.rise*(cliff + (gentle-cliff)*ramp);
   }, 0);
 }
 THREE.Vector3.prototype.liftY = function(dy){ this.y = height(this.x, this.z) + dy; return this; };
 // the road as a ribbon laid on the mountain
 function ribbon(color, half, lift){
   const pts = [], v = [], index = [];
-  SEGS.forEach(({a,b,len}) => { for(let i=0, n=Math.ceil(len*3); i<n; i++) pts.push([a[0]+(b[0]-a[0])*i/n, a[1]+(b[1]-a[1])*i/n]); });
+  SEGS.forEach(({a,b,len}) => { for(let i=0, n=Math.ceil(len*5); i<n; i++) pts.push([a[0]+(b[0]-a[0])*i/n, a[1]+(b[1]-a[1])*i/n]); });
   pts.push(PATH[PATH.length-1]);
   pts.forEach((p,i) => {
     const a = pts[Math.max(0,i-1)], b = pts[Math.min(pts.length-1,i+1)], l = Math.hypot(b[0]-a[0], b[1]-a[1]);
-    for(const side of [-1,0,1]){ const x = p[0] - (b[1]-a[1])/l*half*side, z = p[1] + (b[0]-a[0])/l*half*side; v.push(x, height(x,z)+lift, z); }
-    if(i) [0,1].forEach(j => { const q = (i-1)*3+j, w = i*3+j; index.push(q,q+1,w, q+1,w+1,w); });
+    for(const side of [-1,-0.5,0,0.5,1]){ const x = p[0] - (b[1]-a[1])/l*half*side, z = p[1] + (b[0]-a[0])/l*half*side; v.push(x, height(x,z)+lift, z); }
+    if(i) [0,1,2,3].forEach(j => { const q = (i-1)*5+j, w = i*5+j; index.push(q,q+1,w, q+1,w+1,w); });
   });
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v,3)); g.setIndex(index); g.computeVertexNormals();
-  const m = new THREE.Mesh(g, mat(color)); m.receiveShadow = true; m.userData.shaped = true; decor.add(m);
+  const road = mat(color).clone(); road.side = THREE.DoubleSide;
+  const up = g.attributes.normal; for(let i=0;i<up.count;i++) up.setXYZ(i, 0, 1, 0);
+  const m = new THREE.Mesh(g, road); m.receiveShadow = true; m.userData.shaped = true; decor.add(m);
 }
 function land(c){
-  const g = new THREE.PlaneGeometry(180, 140, 420, 140); g.rotateX(-Math.PI/2);
+  const line = (edge, fine, step) => { const a = []; for(let v=-edge; v<-fine; v+=5) a.push(v); for(let v=-fine; v<fine; v+=step) a.push(v); for(let v=fine; v<=edge; v+=5) a.push(v); return a; };
+  const xs = line(90, 18, 0.25), zs = line(70, 16, 0.4);
+  const g = new THREE.PlaneGeometry(1, 1, xs.length-1, zs.length-1); g.rotateX(-Math.PI/2);
+  for(let j=0;j<zs.length;j++) for(let i=0;i<xs.length;i++){ const n = j*xs.length+i; g.attributes.position.setX(n, xs[i]); g.attributes.position.setZ(n, zs[j]); }
   const p = g.attributes.position, colors = [], grass = new THREE.Color(c.grass), rock = new THREE.Color(c.rock);
   for(let i=0;i<p.count;i++){
     const x = p.getX(i), z = p.getZ(i), h = height(x,z);
@@ -1106,7 +1116,7 @@ function cliffs(c){
   const dark = new THREE.Color(c.rock).multiplyScalar(0.82).getHex(), first = decor.children.length;
   const boulder = (x,y,z,w,h,n) => { const m = part(decor,'rock', n%2 ? c.rock : dark, [x,y,z], [w,h,w*0.95]); m.rotation.y = n*2.1; };
   ROUTE.steps.forEach((st,j) => { for(let z=-13, n=j; z<=13; z+=0.85, n++){
-    if(Math.abs(z-st.z) < 2.9) continue;
+    if(Math.abs(z-st.z) < 3.3) continue;
     const low = height(st.x-1, z);
     const a = Math.abs(Math.sin(n*12.9)), b = Math.abs(Math.sin(n*7.3));
     boulder(st.x + (a-0.5)*0.35, low + st.rise*(0.42+b*0.16), z, 0.55+a*0.35, st.rise*(0.55+b*0.25), n);
@@ -1137,8 +1147,8 @@ function buildFlat(theme){
   land(c);
   // dark rim so the path reads clearly
   const rim = new THREE.Color(c.path).multiplyScalar(0.82).getHex();
-  ribbon(rim, 1.15, 0.09);
-  ribbon(c.path, 0.95, 0.13);
+  ribbon(rim, 1.15, 0.1);
+  ribbon(c.path, 0.95, 0.16);
   decor.children.forEach(m => m.castShadow = false);
   scenery(c);
   SLOTS.forEach(([x,z]) => {
@@ -1644,13 +1654,15 @@ function stickArrow(arrow, target){
     scene.updateMatrixWorld(); target.mesh.attach(arrow); stuck.push(arrow);
     linger(arrow, 3);
   } else {                                                // target already gone: into the ground
-    arrow.position.liftY(0.35); arrow.rotation.set(0, arrow.rotation.y, 0); arrow.lookAt(arrow.position.x, height(arrow.position.x,arrow.position.z)-0.6, arrow.position.z+0.7);
+    arrow.position.liftY(0.65); arrow.rotation.set(0, arrow.rotation.y, 0); arrow.lookAt(arrow.position.x, height(arrow.position.x,arrow.position.z)-0.6, arrow.position.z+0.7);
     linger(arrow, 3);
   }
 }
 function groundMark(pos, color, radius, life, opacity){
-  const m = new THREE.Mesh(geo.disc || (geo.disc = new THREE.CircleGeometry(1, 20)), new THREE.MeshBasicMaterial({color, depthWrite:false}));
-  m.rotation.x = -Math.PI/2; m.position.set(pos.x, height(pos.x,pos.z) + 0.09 + Math.random()*0.01, pos.z); m.scale.setScalar(radius); scene.add(m);
+  const g = new THREE.CircleGeometry(radius, 24); g.rotateX(-Math.PI/2); g.translate(pos.x, 0, pos.z);
+  const p = g.attributes.position; for(let i=0;i<p.count;i++) p.setY(i, height(p.getX(i), p.getZ(i)) + 0.24);
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({color, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-4}));
+  m.material.userData.outlineParameters = {visible:false}; scene.add(m);
   linger(m, life, opacity);
 }
 // colour the enemy by what hit it: blue = frozen (slowed), purple = magic, dark = scorched
@@ -1688,6 +1700,7 @@ function fire(t, s, target){
     k = Math.min(1, k + dt/total);
     if(state.enemies.includes(target)) to.copy(target.mesh.position).liftY(target.size*2.3);
     shot.position.lerpVectors(from, to, k); shot.position.y += Math.sin(Math.PI*k)*arc;
+    shot.position.y = Math.max(shot.position.y, height(shot.position.x, shot.position.z) + 0.9);
     if(d.kind === 'arrow' && k < 1) shot.lookAt(to);
     if(t.level === 2 && Math.random() < 0.35) burst(shot.position, color, 1, 0.09);   // fire trail
     if(k < 1) return true;
