@@ -3,7 +3,10 @@ addEventListener('load', () => {
   const KEY = 'mathDefenders3D_players';
   let players = [], me = null, run = null, naming = null;
   try { players = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) {}
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(players)); } catch (e) {} };
+  const newId = () => crypto.randomUUID();
+  players.forEach(p => p.id = p.id || newId());
+  const store = () => { try { localStorage.setItem(KEY, JSON.stringify(players)); } catch (e) {} };
+  const save = () => { store(); window.Players.changed?.(); };
   const total = p => Object.values(p.best).reduce((a, b) => a + b, 0);
   const stars = p => p.progress.completed.reduce((n, i) => n + (p.stars[i] || 3), 0);   // levels won before scoring count as 3
   const el = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -28,7 +31,7 @@ addEventListener('load', () => {
       const del = el('button', { className: 'btn del', textContent: '🗑️', ariaLabel: `Delete ${p.name}` });
       del.onclick = () => {                                   // two taps, so a slip doesn't erase a child's progress
         if (del.textContent === '🗑️') { del.textContent = 'Tap to delete'; return; }
-        players.splice(players.indexOf(p), 1); save();
+        players.splice(players.indexOf(p), 1); window.Players.removed?.(p.id); save();
         if (p === me) { me = null; progress = { completed: [], unlocked: [0] }; }
         draw();
       };
@@ -44,7 +47,7 @@ addEventListener('load', () => {
     name.onkeydown = e => { if (e.key === 'Enter') add.onclick(); };
     const extra = [];
     if (me) extra.push(el('button', { className: 'btn', textContent: `Change ${me.name}'s year`, onclick: () => { screen.classList.remove('show'); showLanding(); } }));
-    screen.replaceChildren(el('h1', { textContent: 'Who is playing?' }), list, el('div', { className: 'list' }, name, add, ...extra));
+    screen.replaceChildren(el('h1', { textContent: 'Who is playing?' }), list, el('div', { className: 'list' }, name, add, ...extra, ...(window.Players.extra ? [window.Players.extra] : [])));
   }
   const show = () => { draw(); screen.classList.add('show'); };
   const label = () => { if (me) document.getElementById('yearBtn').textContent = `👤 ${me.name} · Year ${me.year}`; };
@@ -60,7 +63,7 @@ addEventListener('load', () => {
     if (naming) {
       // the first player inherits the progress saved before profiles existed
       const old = players.length ? { completed: [], unlocked: [0] } : progress;
-      me = { name: naming, year: y, progress: old, best: {}, stars: {} };
+      me = { id: newId(), name: naming, year: y, progress: old, best: {}, stars: {} };
       players.push(me); naming = null; progress = me.progress; showMapScreen();
     }
     if (me) me.year = y;
@@ -96,6 +99,17 @@ addEventListener('load', () => {
     run = null;
   });
 
+  // used by account.js to load players saved in the cloud
+  window.Players = {
+    list: () => players, redraw: draw,
+    replace(list) {
+      players = list; store();
+      if (me) me = players.find(p => p.id === me.id) || null;
+      progress = me ? me.progress : { completed: [], unlocked: [0] };
+      if (state.phase === 'map') buildMapUI();
+      label(); draw();
+    }
+  };
   document.getElementById('yearBtn').onclick = show;
   document.getElementById('landing').classList.remove('show');
   show();
