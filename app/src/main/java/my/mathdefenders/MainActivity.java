@@ -6,7 +6,7 @@ import android.view.View;
 import android.webkit.*;
 import java.io.IOException;
 
-/** Shows the game from the APK's assets. No internet permission: everything is inside the app. */
+/** Shows the game from the APK's assets. The game is inside the app; internet is only for the optional sign-in. */
 public class MainActivity extends Activity {
     private WebView web;
 
@@ -14,6 +14,7 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);   // keeps the parent signed in
         web.getSettings().setDomStorageEnabled(true);   // saves year and progress
         web.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
